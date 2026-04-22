@@ -354,6 +354,7 @@ def _settings_has_user_buffers(settings: Dict[str, Any]) -> bool:
 DEFAULT_SETTINGS = {
     "window_geometry": {"x": 200, "y": 180, "width": 960, "height": 540},
     "splitter_states": None,  # 새 설정 항목 추가
+    "codex_request_buffers": None,
     "connection_signature": None,
     "favorites_buffers": [],  # List 형태로 변경됨
     "active_buffer_id": None, # ID 기반으로 변경
@@ -4081,9 +4082,9 @@ $result | ConvertTo-Json -Depth 8 -Compress
 
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem("섹션 그룹 없음", {
+        combo.addItem("섹션그룹 선택", {
             "kind": "section_group",
-            "name": "섹션 그룹 없음",
+            "name": "섹션그룹 선택",
             "path": notebook,
             "notebook": notebook,
             "section_group": "",
@@ -4182,20 +4183,12 @@ $result | ConvertTo-Json -Depth 8 -Compress
             self._apply_codex_location_profile(selected_profile)
 
     def _set_codex_location_lookup_enabled(self, enabled: bool) -> None:
-        toggle = getattr(self, "codex_location_lookup_toggle", None)
         lookup_widgets = (
             getattr(self, "codex_location_notebook_combo", None),
             getattr(self, "codex_location_group_combo", None),
             getattr(self, "codex_location_section_combo", None),
         )
         refresh_btn = getattr(self, "codex_location_lookup_refresh_btn", None)
-
-        if toggle is not None:
-            if toggle.isChecked() != enabled:
-                toggle.blockSignals(True)
-                toggle.setChecked(enabled)
-                toggle.blockSignals(False)
-            toggle.setText("OneNote 조회 ON" if enabled else "OneNote 조회 OFF")
 
         for widget in (*lookup_widgets, refresh_btn):
             if widget is not None:
@@ -4232,7 +4225,6 @@ $result | ConvertTo-Json -Depth 8 -Compress
         except Exception:
             pass
 
-        toggle = getattr(self, "codex_location_lookup_toggle", None)
         refresh_btn = getattr(self, "codex_location_lookup_refresh_btn", None)
         lookup_widgets = (
             getattr(self, "codex_location_notebook_combo", None),
@@ -4247,8 +4239,6 @@ $result | ConvertTo-Json -Depth 8 -Compress
         if refresh_btn is not None:
             refresh_btn.setEnabled(False)
             refresh_btn.setText("조회 중")
-        if toggle is not None:
-            toggle.setEnabled(False)
         try:
             self.connection_status_label.setText(
                 "OneNote 위치 조회 중... 저장된 위치 목록은 계속 사용할 수 있습니다."
@@ -4264,12 +4254,11 @@ $result | ConvertTo-Json -Depth 8 -Compress
         self._codex_location_lookup_worker = worker
         self._retain_qthread_until_finished(worker, "_codex_location_lookup_worker")
         worker.done.connect(
-            lambda result, selected_path=current_path, lookup_widgets=lookup_widgets, refresh_btn=refresh_btn, toggle=toggle, worker=worker: self._on_codex_location_lookup_done(
+            lambda result, selected_path=current_path, lookup_widgets=lookup_widgets, refresh_btn=refresh_btn, worker=worker: self._on_codex_location_lookup_done(
                 result,
                 selected_path,
                 lookup_widgets,
                 refresh_btn,
-                toggle,
                 worker,
             )
         )
@@ -4281,7 +4270,6 @@ $result | ConvertTo-Json -Depth 8 -Compress
         selected_path: str,
         lookup_widgets: Tuple[Optional[QWidget], ...],
         refresh_btn: Optional[QToolButton],
-        toggle: Optional[QToolButton],
         worker: CodexLocationLookupWorker,
     ) -> None:
         active_worker = getattr(self, "_codex_location_lookup_worker", None)
@@ -4291,8 +4279,6 @@ $result | ConvertTo-Json -Depth 8 -Compress
         if refresh_btn is not None:
             refresh_btn.setEnabled(True)
             refresh_btn.setText("조회")
-        if toggle is not None:
-            toggle.setEnabled(True)
         for widget in lookup_widgets:
             if widget is not None:
                 widget.setEnabled(True)
@@ -4661,7 +4647,7 @@ $sectionPath = {section_path}
 $PageTitleContains = ""
 
 if ([string]::IsNullOrWhiteSpace($sectionId)) {{
-    throw "Section ID가 비어 있습니다. OneNote 조회 ON으로 세부 위치를 선택하거나 왼쪽 패널에서 섹션을 선택하세요. 대상: $sectionPath"
+    throw "Section ID가 비어 있습니다. OneNote 조회로 세부 위치를 선택하거나 왼쪽 패널에서 섹션을 선택하세요. 대상: $sectionPath"
 }}
 
 $hierarchyXml = ""
@@ -4840,8 +4826,11 @@ $json
             QMessageBox.warning(self, "페이지 읽기 결과 추가 실패", str(e))
             return
         current = body_editor.toPlainText().rstrip()
-        body_editor.setPlainText((current + "\n\n" + summary).strip())
-        self._update_codex_codegen_previews()
+        self._set_plain_text_if_changed(
+            body_editor,
+            (current + "\n\n" + summary).strip(),
+            preserve_scroll=True,
+        )
         try:
             self.connection_status_label.setText("페이지 읽기 결과 요약을 요청 본문에 추가했습니다.")
         except Exception:
@@ -4954,7 +4943,7 @@ if ($verifyXml -notlike "*$sectionGroupName*") {{
 $one.NavigateTo($newSectionGroupId)
 """,
             "add_notebook": f"""# OneNote COM: 새 전자필기장 생성
-# 주의: 새 전자필기장은 저장 위치 경로가 필요하다. OneDrive 동기화 폴더 또는 로컬 경로를 먼저 확정한다.
+# 주의: OpenHierarchy 기반 새 전자필기장 생성은 검증된 로컬 파일 시스템 경로에만 쓴다. 기존 로컬 전자필기장을 OneDrive로 올릴 때는 OneNote의 '복사본 저장' 또는 '공유' 흐름을 쓴다.
 [void][System.Reflection.Assembly]::LoadWithPartialName("Microsoft.Office.Interop.OneNote")
 $one = New-Object -ComObject OneNote.Application
 
@@ -5533,23 +5522,186 @@ $one.NavigateToUrl($url, $true)
         key = combo.currentData()
         return self._codex_onenote_templates().get(key, "")
 
+    def _codex_template_catalog(self) -> List[Dict[str, str]]:
+        return [
+            {"key": "add_page", "name": "페이지 추가", "category": "생성/구조"},
+            {"key": "add_section", "name": "새 섹션 생성", "category": "생성/구조"},
+            {
+                "key": "add_section_group",
+                "name": "새 섹션 그룹 생성",
+                "category": "생성/구조",
+            },
+            {
+                "key": "add_notebook",
+                "name": "새 전자필기장 생성",
+                "category": "생성/구조",
+            },
+            {"key": "list_hierarchy", "name": "계층 구조 조회", "category": "조회/읽기"},
+            {
+                "key": "read_section_pages",
+                "name": "섹션 페이지 목록 읽기",
+                "category": "조회/읽기",
+            },
+            {"key": "read_page_xml", "name": "페이지 XML 읽기", "category": "조회/읽기"},
+            {"key": "find_pages", "name": "페이지 검색", "category": "조회/읽기"},
+            {"key": "get_parent_id", "name": "부모 ID 조회", "category": "조회/읽기"},
+            {
+                "key": "get_special_locations",
+                "name": "특수 위치 조회",
+                "category": "조회/읽기",
+            },
+            {
+                "key": "append_page_body",
+                "name": "페이지 본문 추가",
+                "category": "수정/동기화",
+            },
+            {
+                "key": "rename_page",
+                "name": "페이지 제목 변경",
+                "category": "수정/동기화",
+            },
+            {"key": "sync_hierarchy", "name": "계층 동기화", "category": "수정/동기화"},
+            {
+                "key": "open_notebook",
+                "name": "전자필기장 열기",
+                "category": "열기/이동/링크",
+            },
+            {"key": "close_notebook", "name": "전자필기장 닫기", "category": "열기/이동/링크"},
+            {"key": "navigate_to_id", "name": "ID로 이동", "category": "열기/이동/링크"},
+            {"key": "navigate_to_url", "name": "URL로 이동", "category": "열기/이동/링크"},
+            {"key": "get_object_link", "name": "링크 생성", "category": "열기/이동/링크"},
+            {"key": "get_web_link", "name": "웹 링크 생성", "category": "열기/이동/링크"},
+            {"key": "export_pdf", "name": "PDF 내보내기", "category": "내보내기"},
+            {"key": "export_mhtml", "name": "MHTML 내보내기", "category": "내보내기"},
+            {"key": "export_xps", "name": "XPS 내보내기", "category": "내보내기"},
+        ]
+
+    def _codex_template_category_names(self) -> List[str]:
+        categories: List[str] = []
+        for template in self._codex_template_catalog():
+            category = str(template.get("category") or "").strip()
+            if category and category not in categories:
+                categories.append(category)
+        return categories
+
+    def _selected_codex_template_key(self) -> str:
+        combo = getattr(self, "codex_template_combo", None)
+        if combo is None:
+            return ""
+        try:
+            return str(combo.currentData() or "")
+        except Exception:
+            return ""
+
+    def _refresh_codex_template_combo(self, preferred_key: str = "") -> None:
+        combo = getattr(self, "codex_template_combo", None)
+        if combo is None:
+            return
+
+        category_combo = getattr(self, "codex_template_category_combo", None)
+        selected_category = ""
+        if category_combo is not None:
+            try:
+                selected_category = str(category_combo.currentData() or "")
+            except Exception:
+                selected_category = ""
+
+        current_key = preferred_key or self._selected_codex_template_key()
+        combo.blockSignals(True)
+        combo.clear()
+        for template in self._codex_template_catalog():
+            if selected_category and template.get("category") != selected_category:
+                continue
+            combo.addItem(template.get("name", template.get("key", "")), template.get("key", ""))
+        if combo.count() > 0:
+            idx = combo.findData(current_key)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.blockSignals(False)
+        self._update_codex_template_preview()
+
+    def _on_codex_template_category_changed(self, *_args) -> None:
+        self._refresh_codex_template_combo()
+
     def _update_codex_template_preview(self) -> None:
         preview = getattr(self, "codex_template_preview", None)
         if preview is None:
             return
         self._set_plain_text_if_changed(preview, self._selected_codex_template_text())
 
-    def _set_plain_text_if_changed(self, widget: Optional[QTextEdit], text: str) -> None:
+    def _set_plain_text_if_changed(
+        self,
+        widget: Optional[QTextEdit],
+        text: str,
+        preserve_scroll: bool = False,
+    ) -> None:
         if widget is None:
             return
         if widget.toPlainText() != text:
+            v_value = 0
+            h_value = 0
+            if preserve_scroll:
+                try:
+                    v_value = widget.verticalScrollBar().value()
+                    h_value = widget.horizontalScrollBar().value()
+                except Exception:
+                    preserve_scroll = False
             widget.setPlainText(text)
+            if preserve_scroll:
+                def _restore_scroll_position() -> None:
+                    try:
+                        v_bar = widget.verticalScrollBar()
+                        h_bar = widget.horizontalScrollBar()
+                        v_bar.setValue(min(v_value, v_bar.maximum()))
+                        h_bar.setValue(min(h_value, h_bar.maximum()))
+                    except Exception:
+                        pass
+
+                QTimer.singleShot(0, _restore_scroll_position)
 
     def _set_label_text_if_changed(self, widget: Optional[QLabel], text: str) -> None:
         if widget is None:
             return
         if widget.text() != text:
             widget.setText(text)
+
+    def _set_line_edit_text_if_changed(
+        self, widget: Optional[QLineEdit], text: str
+    ) -> None:
+        if widget is None:
+            return
+        if widget.text() != text:
+            widget.setText(text)
+
+    def _set_combo_text_if_changed(
+        self, widget: Optional[QComboBox], text: str
+    ) -> None:
+        if widget is None:
+            return
+        text = str(text or "")
+        if not text or widget.currentText() == text:
+            return
+        idx = widget.findText(text)
+        if idx >= 0:
+            widget.setCurrentIndex(idx)
+
+    @contextmanager
+    def _block_widget_signals(self, *widgets: Optional[QWidget]):
+        active_widgets: List[Tuple[QWidget, bool]] = []
+        for widget in widgets:
+            if widget is None:
+                continue
+            try:
+                active_widgets.append((widget, widget.blockSignals(True)))
+            except Exception:
+                pass
+        try:
+            yield
+        finally:
+            for widget, previous_state in reversed(active_widgets):
+                try:
+                    widget.blockSignals(previous_state)
+                except Exception:
+                    pass
 
     def _schedule_codex_codegen_previews(self, *args) -> None:
         timer = getattr(self, "_codex_codegen_preview_timer", None)
@@ -5559,6 +5711,16 @@ $one.NavigateToUrl($url, $true)
             timer.setInterval(120)
             timer.timeout.connect(self._update_codex_codegen_previews)
             self._codex_codegen_preview_timer = timer
+        timer.start()
+
+    def _schedule_codex_request_surface_previews(self, *args) -> None:
+        timer = getattr(self, "_codex_request_surface_preview_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(120)
+            timer.timeout.connect(self._update_codex_request_surface_previews)
+            self._codex_request_surface_preview_timer = timer
         timer.start()
 
     def _schedule_codex_skill_call_preview(self, *args) -> None:
@@ -5572,10 +5734,13 @@ $one.NavigateToUrl($url, $true)
         timer.start()
 
     def _update_codex_codegen_previews(self) -> None:
-        self._update_codex_request_preview()
+        self._update_codex_request_surface_previews()
         self._update_codex_template_preview()
-        self._update_codex_work_order_preview()
         self._update_codex_skill_package_preview()
+
+    def _update_codex_request_surface_previews(self) -> None:
+        self._update_codex_request_preview()
+        self._update_codex_work_order_preview()
         self._update_codex_status_summary()
 
     def _copy_codex_template_to_clipboard(self) -> None:
@@ -5595,6 +5760,62 @@ $one.NavigateToUrl($url, $true)
     def _codex_skill_packages_dir(self) -> str:
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         return os.path.join(root, "docs", "codex", "skill-packages")
+
+    def _invalidate_codex_skill_package_rows_cache(self) -> None:
+        self._codex_skill_package_rows_cache = None
+
+    def _codex_skill_package_rows(
+        self, force_refresh: bool = False
+    ) -> List[Dict[str, str]]:
+        cache = getattr(self, "_codex_skill_package_rows_cache", None)
+        packages_dir = self._codex_skill_packages_dir()
+        try:
+            os.makedirs(packages_dir, exist_ok=True)
+        except Exception:
+            return []
+
+        files: List[Tuple[str, str, int, int]] = []
+        try:
+            for filename in sorted(os.listdir(packages_dir)):
+                if not filename.lower().endswith(".json"):
+                    continue
+                path = os.path.join(packages_dir, filename)
+                try:
+                    stat = os.stat(path)
+                except Exception:
+                    continue
+                files.append((filename, path, int(stat.st_mtime_ns), int(stat.st_size)))
+        except Exception:
+            return []
+
+        signature = tuple(
+            (filename, mtime_ns, size) for filename, _path, mtime_ns, size in files
+        )
+        if (
+            not force_refresh
+            and isinstance(cache, tuple)
+            and len(cache) == 2
+            and cache[0] == signature
+        ):
+            return [dict(row) for row in cache[1]]
+
+        rows: List[Dict[str, str]] = []
+        for filename, path, _mtime_ns, _size in files:
+            name = filename[:-5]
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    name = str(data.get("name") or name).strip() or name
+            except Exception:
+                pass
+            rows.append({"name": name, "path": path})
+        rows.sort(key=lambda row: _name_sort_key(row.get("name", "")))
+        self._codex_skill_package_rows_cache = (
+            signature,
+            [dict(row) for row in rows],
+        )
+        return rows
 
     def _codex_instructions_dir(self) -> str:
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -5715,7 +5936,7 @@ $one.NavigateToUrl($url, $true)
 - 페이지 추가는 대상 `Section ID`로 `CreateNewPage`, `GetPageContent`, `UpdatePageContent`를 사용한다.
 - 섹션 생성은 대상 `SectionGroup ID`로 `OpenHierarchy("섹션명.one", sectionGroupId, ref newId, cftSection)`를 사용한다.
 - 섹션 그룹 생성은 전자필기장 또는 섹션 그룹 ID로 `OpenHierarchy("그룹명", parentId, ref newId, cftFolder)`를 사용한다.
-- 새 전자필기장은 OneNote가 열 수 있는 로컬/동기화 경로를 확인한 뒤 `OpenHierarchy(notebookPath, "", ref newId, cftNotebook)`를 사용한다.
+- 새 전자필기장은 검증된 로컬 파일 시스템 경로에서만 `OpenHierarchy(notebookPath, "", ref newId, cftNotebook)`를 사용한다. 기존 로컬 전자필기장을 OneDrive로 전환할 때는 OneNote의 '복사본 저장' 또는 '공유' 흐름을 쓴다.
 - 전자필기장 복제는 대상 이름을 `코덱스-{원본 전자필기장명}`으로 잡고, 활성 섹션 그룹/섹션/페이지 수가 원본과 같은지 확인한다.
 
 ## 검증 기준
@@ -5773,7 +5994,6 @@ $one.NavigateToUrl($url, $true)
                 text = self._codex_builtin_internal_instructions_text()
                 editor.setPlainText(text)
             self._write_text_file_atomic(path, text + "\n")
-            self._update_codex_codegen_previews()
             try:
                 self.connection_status_label.setText(f"코덱스 전용 지침 저장 완료: {path}")
             except Exception:
@@ -5788,7 +6008,6 @@ $one.NavigateToUrl($url, $true)
         try:
             self._ensure_codex_internal_instructions_file()
             editor.setPlainText(self._codex_internal_instructions_text())
-            self._update_codex_codegen_previews()
             try:
                 self.connection_status_label.setText("코덱스 전용 지침을 다시 불러왔습니다.")
             except Exception:
@@ -5983,6 +6202,11 @@ $one.NavigateToUrl($url, $true)
         self.codex_skill_name_input.setText(template.get("name", "새 코덱스 스킬"))
         self.codex_skill_trigger_input.setText(template.get("trigger", ""))
         self.codex_skill_body_editor.setPlainText(template.get("body", ""))
+        self._set_codex_skill_category_value(
+            template.get("category", ""),
+            template.get("name", ""),
+            template.get("trigger", ""),
+        )
         self._update_codex_skill_call_preview()
         try:
             self.connection_status_label.setText(
@@ -6011,6 +6235,17 @@ $one.NavigateToUrl($url, $true)
             match = re.search(r"(?im)^\s*(?:주문번호|Order)\s*[:：]\s*(.+?)\s*$", text or "")
             order_no = match.group(1).strip() if match else ""
 
+        category = (
+            self._codex_skill_section(text, "Category")
+            or self._codex_skill_section(text, "카테고리")
+        )
+        if not category:
+            match = re.search(
+                r"(?im)^\s*(?:Category|카테고리)\s*[:：]\s*(.+?)\s*$",
+                text or "",
+            )
+            category = match.group(1).strip() if match else ""
+
         trigger = self._codex_skill_section(text, "Trigger")
         body = self._codex_skill_section(text, "Instructions")
         if not body:
@@ -6019,6 +6254,13 @@ $one.NavigateToUrl($url, $true)
         return {
             "name": name or "새 코덱스 스킬",
             "order": order_no,
+            "category": self._codex_skill_resolve_category(
+                category,
+                order_no,
+                name,
+                fallback_name,
+                trigger,
+            ),
             "trigger": trigger,
             "body": body,
         }
@@ -6086,9 +6328,10 @@ $one.NavigateToUrl($url, $true)
         for skill in sorted(skills, key=lambda s: (s.get("order") or "ZZZ", s.get("name") or "")):
             order_no = skill.get("order") or "미지정"
             name = skill.get("name") or "이름 없음"
+            category = skill.get("category") or "기타"
             filename = skill.get("filename") or ""
             trigger = (skill.get("trigger") or "").replace("\n", " ").strip()
-            rows.append(f"| {order_no} | {name} | `{filename}` | {trigger} |")
+            rows.append(f"| {order_no} | {name} | {category} | `{filename}` | {trigger} |")
 
         text = "\n".join(
             [
@@ -6096,8 +6339,8 @@ $one.NavigateToUrl($url, $true)
                 "",
                 "사용자가 주문번호로 스킬을 지시하면 이 표에서 해당 Markdown 파일을 찾아 따른다. OneNote 조작 방식은 `docs/codex/instructions`의 코덱스 전용 지침에서 관리한다.",
                 "",
-                "| 주문번호 | 스킬 이름 | 파일 | 호출 조건 |",
-                "| --- | --- | --- | --- |",
+                "| 주문번호 | 스킬 이름 | 카테고리 | 파일 | 호출 조건 |",
+                "| --- | --- | --- | --- | --- |",
                 *rows,
                 "",
             ]
@@ -6107,6 +6350,16 @@ $one.NavigateToUrl($url, $true)
     def _codex_skill_search_key(self, *parts: Any) -> str:
         text = " ".join("" if p is None else str(p) for p in parts)
         return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold()
+
+    def _codex_skill_normalize_category(self, category: Any) -> str:
+        value = "" if category is None else str(category).strip()
+        return value if value in self._codex_skill_category_names() else ""
+
+    def _codex_skill_resolve_category(self, category: Any = "", *parts: Any) -> str:
+        explicit = self._codex_skill_normalize_category(category)
+        if explicit:
+            return explicit
+        return self._codex_skill_category_from_parts(*parts)
 
     def _codex_skill_category_names(self) -> List[str]:
         return [
@@ -6217,6 +6470,10 @@ $one.NavigateToUrl($url, $true)
         if skill_list is None:
             return
         current_path = self._selected_codex_skill_path()
+        selected_category = ""
+        category_filter = getattr(self, "codex_skill_category_filter_combo", None)
+        if category_filter is not None:
+            selected_category = str(category_filter.currentData() or "").strip()
         skill_list.blockSignals(True)
         skill_list.clear()
         category_counts: Dict[str, int] = {}
@@ -6226,7 +6483,7 @@ $one.NavigateToUrl($url, $true)
         current_category = ""
         for skill in records:
             category = skill.get("category") or "기타"
-            if category != current_category:
+            if not selected_category and category != current_category:
                 header = QListWidgetItem(
                     f"카테고리 · {category} ({category_counts.get(category, 0)})"
                 )
@@ -6263,22 +6520,60 @@ $one.NavigateToUrl($url, $true)
         search_input = getattr(self, "codex_skill_search_input", None)
         query = search_input.text().strip() if search_input is not None else ""
         key = self._codex_skill_search_key(query)
-        if not key:
-            self._populate_codex_skill_list(records)
-            return
-        filtered = [
-            skill
-            for skill in records
-            if key
-            in self._codex_skill_search_key(
+        category_filter = getattr(self, "codex_skill_category_filter_combo", None)
+        selected_category = (
+            str(category_filter.currentData() or "").strip()
+            if category_filter is not None
+            else ""
+        )
+        filtered = []
+        for skill in records:
+            if selected_category and (skill.get("category") or "") != selected_category:
+                continue
+            if key and key not in self._codex_skill_search_key(
                 skill.get("category", ""),
                 skill.get("order", ""),
                 skill.get("name", ""),
                 skill.get("filename", ""),
                 skill.get("trigger", ""),
-            )
-        ]
+            ):
+                continue
+            filtered.append(skill)
         self._populate_codex_skill_list(filtered)
+
+    def _refresh_codex_skill_category_filter(self) -> None:
+        combo = getattr(self, "codex_skill_category_filter_combo", None)
+        if combo is None:
+            return
+        current_value = str(combo.currentData() or "").strip()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("전체 카테고리", "")
+        for category in self._codex_skill_category_names():
+            combo.addItem(category, category)
+        idx = combo.findData(current_value)
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.blockSignals(False)
+
+    def _selected_codex_skill_category(self) -> str:
+        combo = getattr(self, "codex_skill_category_combo", None)
+        if combo is None:
+            return ""
+        return self._codex_skill_resolve_category(combo.currentData() or combo.currentText())
+
+    def _set_codex_skill_category_value(self, category: Any = "", *parts: Any) -> None:
+        combo = getattr(self, "codex_skill_category_combo", None)
+        if combo is None:
+            return
+        value = self._codex_skill_resolve_category(category, *parts)
+        idx = combo.findData(value)
+        if idx < 0:
+            idx = combo.findText(value)
+        if idx < 0:
+            idx = combo.findData("기타")
+        combo.blockSignals(True)
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.blockSignals(False)
 
     def _selected_codex_skill_path(self) -> str:
         skill_list = getattr(self, "codex_skill_list", None)
@@ -6293,6 +6588,7 @@ $one.NavigateToUrl($url, $true)
             self.codex_skill_trigger_input.text(),
             self.codex_skill_body_editor.toPlainText(),
             self.codex_skill_order_input.text(),
+            self._selected_codex_skill_category(),
         )
 
     def _codex_skill_call_prompt_text(self) -> str:
@@ -6352,7 +6648,11 @@ $one.NavigateToUrl($url, $true)
             self._update_codex_work_order_preview()
             self._update_codex_status_summary()
             return
-        self._set_plain_text_if_changed(preview, self._codex_skill_call_prompt_text())
+        self._set_plain_text_if_changed(
+            preview,
+            self._codex_skill_call_prompt_text(),
+            preserve_scroll=True,
+        )
         self._update_codex_work_order_preview()
         self._update_codex_status_summary()
 
@@ -6620,7 +6920,11 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         preview = getattr(self, "codex_context_pack_preview", None)
         if preview is None:
             return
-        self._set_plain_text_if_changed(preview, self._codex_context_pack_text())
+        self._set_plain_text_if_changed(
+            preview,
+            self._codex_context_pack_text(),
+            preserve_scroll=True,
+        )
 
     def _copy_codex_context_pack_to_clipboard(self) -> None:
         QApplication.clipboard().setText(self._codex_context_pack_text())
@@ -6679,10 +6983,14 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         action = ""
         title = ""
         request_target = ""
+        request_skill_packages: List[str] = []
+        request_skills: List[str] = []
         try:
             action = self.codex_request_action_combo.currentText().strip()
             title = self.codex_request_title_input.text().strip()
             request_target = self.codex_request_target_input.text().strip()
+            request_skill_packages = self._selected_codex_request_skill_packages()
+            request_skills = self._selected_codex_request_skills()
         except Exception:
             pass
 
@@ -6710,6 +7018,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             "action": action,
             "title": title,
             "request_target": request_target,
+            "request_skill_packages": list(request_skill_packages),
+            "request_skills": list(request_skills),
             "skill_order": skill_order,
             "skill_name": skill_name,
         }
@@ -6725,6 +7035,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 - 작업: {action or "미지정"}
 - 제목/이름: {title or "미지정"}
 - 요청 대상: {request_target or target.get("path", "") or "미지정"}
+- 스킬 패키지: {", ".join(request_skill_packages) or "없음"}
+- 사용자 스킬: {", ".join(request_skills) or "없음"}
 
 선택 스킬
 - 주문번호: {skill_order or "미지정"}
@@ -7059,25 +7371,21 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         if title_match:
             title = title_match.group(1).strip()
 
-        target_input = getattr(self, "codex_request_target_input", None)
-        if target_input is not None and target_path:
-            target_input.setText(target_path)
-
-        title_input = getattr(self, "codex_request_title_input", None)
-        if title_input is not None:
-            title_input.setText(title or os.path.basename(self._selected_codex_work_order_path()))
-
-        body_editor = getattr(self, "codex_request_body_editor", None)
-        if body_editor is not None:
-            body_editor.setPlainText(request_text or text)
+        self._apply_codex_request_data_to_buffer(
+            self._current_codex_request_buffer(),
+            {
+                "target": target_path,
+                "title": title
+                or os.path.basename(self._selected_codex_work_order_path()),
+                "body": request_text or text,
+            },
+        )
 
         if skill_order:
             lookup = getattr(self, "codex_skill_order_lookup_input", None)
             if lookup is not None:
                 lookup.setText(skill_order)
                 self._select_codex_skill_by_order_input()
-
-        self._update_codex_codegen_previews()
         try:
             self._scroll_codex_to_widget("codex_request_group_widget")
         except Exception:
@@ -7147,6 +7455,11 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_skill_search_input.blockSignals(True)
         self.codex_skill_search_input.setText("")
         self.codex_skill_search_input.blockSignals(False)
+        category_filter = getattr(self, "codex_skill_category_filter_combo", None)
+        if category_filter is not None:
+            category_filter.blockSignals(True)
+            category_filter.setCurrentIndex(0)
+            category_filter.blockSignals(False)
         self._populate_codex_skill_list(records)
 
         path = match.get("path", "")
@@ -7154,7 +7467,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             item = self.codex_skill_list.item(i)
             if item.data(Qt.ItemDataRole.UserRole) == path:
                 self.codex_skill_list.setCurrentRow(i)
-                self._load_selected_codex_skill(item)
+                try:
+                    self._scroll_codex_to_widget("codex_skill_editor_area")
+                except Exception:
+                    pass
                 return
 
     def _recommended_codex_skill_order(self) -> str:
@@ -7201,6 +7517,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         else:
             meta = {
                 "name": self.codex_skill_name_input.text().strip() or "새 코덱스 스킬",
+                "category": self._selected_codex_skill_category(),
                 "trigger": self.codex_skill_trigger_input.text().strip(),
                 "body": self.codex_skill_body_editor.toPlainText().strip(),
             }
@@ -7208,6 +7525,12 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         new_order = self._codex_next_skill_order()
         base_name = meta.get("name", "새 코덱스 스킬")
         new_name = f"{base_name} 복사본"
+        new_category = self._codex_skill_resolve_category(
+            meta.get("category", ""),
+            new_order,
+            new_name,
+            meta.get("trigger", ""),
+        )
         new_body = meta.get("body", "")
         new_trigger = meta.get("trigger", "")
         skills_dir = self._codex_skills_dir()
@@ -7218,7 +7541,13 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                 path = os.path.join(skills_dir, self._codex_skill_slug(f"{new_name}-{new_order}") + ".md")
             self._write_text_file_atomic(
                 path,
-                self._codex_skill_markdown(new_name, new_trigger, new_body, new_order),
+                self._codex_skill_markdown(
+                    new_name,
+                    new_trigger,
+                    new_body,
+                    new_order,
+                    new_category,
+                ),
             )
             self._refresh_codex_skill_list()
             self.codex_skill_order_lookup_input.setText(new_order)
@@ -7271,6 +7600,12 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             name = name.split("]", 1)[1].strip() or "클립보드 스킬"
         self.codex_skill_order_input.setText(order_no)
         self.codex_skill_name_input.setText(name)
+        self._set_codex_skill_category_value(
+            meta.get("category", ""),
+            order_no,
+            name,
+            meta.get("trigger", ""),
+        )
         self.codex_skill_trigger_input.setText(meta.get("trigger", "클립보드에서 만든 스킬"))
         self.codex_skill_body_editor.setPlainText(meta.get("body", text))
         self._update_codex_skill_call_preview()
@@ -7280,17 +7615,27 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             pass
 
     def _codex_skill_markdown(
-        self, name: str, trigger: str, body: str, order_no: str = ""
+        self,
+        name: str,
+        trigger: str,
+        body: str,
+        order_no: str = "",
+        category: str = "",
     ) -> str:
         name = (name or "새 코덱스 스킬").strip()
         trigger = (trigger or "").strip()
         body = (body or "").strip()
         order_no = (order_no or self._codex_next_skill_order()).strip()
+        category = self._codex_skill_resolve_category(category, order_no, name, trigger)
         return f"""# {name}
 
 ## 주문번호
 
 {order_no}
+
+## Category
+
+{category}
 
 ## Trigger
 
@@ -7305,6 +7650,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_skill_order_input.setText(self._codex_next_skill_order())
         self.codex_skill_name_input.setText("새 코덱스 스킬")
         self.codex_skill_trigger_input.setText("이 스킬을 쓸 상황을 적는다")
+        self._set_codex_skill_category_value("기타")
         self.codex_skill_body_editor.setPlainText(
             """목표:
 - 이 스킬이 해결할 작업을 명확히 적는다.
@@ -7356,6 +7702,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                         template.get("trigger", ""),
                         template.get("body", ""),
                         order_no,
+                        template.get("category", ""),
                     ),
                 )
                 created.append(f"{order_no} {name}")
@@ -7381,6 +7728,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
     def _refresh_codex_skill_list(self) -> None:
         skill_list = getattr(self, "codex_skill_list", None)
         if skill_list is None:
+            self._refresh_all_codex_request_skill_choices()
             return
         skills_dir = self._codex_skills_dir()
         try:
@@ -7390,8 +7738,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                 self._codex_skill_records_dir_mtime = os.path.getmtime(skills_dir)
             except Exception:
                 self._codex_skill_records_dir_mtime = None
+            self._refresh_codex_skill_category_filter()
             self._filter_codex_skill_list()
             self._populate_codex_skill_package_user_skill_choices()
+            self._refresh_all_codex_request_skill_choices()
             self._write_codex_skill_order_index(skill_index_rows)
         except Exception as e:
             try:
@@ -7415,6 +7765,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
     def _save_codex_skill_draft(self) -> None:
         order_no = self.codex_skill_order_input.text().strip()
         name = self.codex_skill_name_input.text().strip()
+        category = self._selected_codex_skill_category()
         trigger = self.codex_skill_trigger_input.text().strip()
         body = self.codex_skill_body_editor.toPlainText().strip()
         if not name:
@@ -7427,7 +7778,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             path = os.path.join(skills_dir, self._codex_skill_slug(name) + ".md")
             self._write_text_file_atomic(
                 path,
-                self._codex_skill_markdown(name, trigger, body, order_no),
+                self._codex_skill_markdown(name, trigger, body, order_no, category),
             )
             self._refresh_codex_skill_list()
             self._update_codex_skill_call_preview()
@@ -7453,10 +7804,31 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             return False
         try:
             meta = self._codex_skill_metadata_from_file(path, item.text())
-            self.codex_skill_order_input.setText(meta.get("order", ""))
-            self.codex_skill_name_input.setText(meta.get("name", ""))
-            self.codex_skill_trigger_input.setText(meta.get("trigger", ""))
-            self.codex_skill_body_editor.setPlainText(meta.get("body", ""))
+            with self._block_widget_signals(
+                getattr(self, "codex_skill_order_input", None),
+                getattr(self, "codex_skill_name_input", None),
+                getattr(self, "codex_skill_category_combo", None),
+                getattr(self, "codex_skill_trigger_input", None),
+                getattr(self, "codex_skill_body_editor", None),
+            ):
+                self._set_line_edit_text_if_changed(
+                    self.codex_skill_order_input, str(meta.get("order", ""))
+                )
+                self._set_line_edit_text_if_changed(
+                    self.codex_skill_name_input, str(meta.get("name", ""))
+                )
+                self._set_codex_skill_category_value(
+                    meta.get("category", ""),
+                    meta.get("order", ""),
+                    meta.get("name", ""),
+                    meta.get("trigger", ""),
+                )
+                self._set_line_edit_text_if_changed(
+                    self.codex_skill_trigger_input, str(meta.get("trigger", ""))
+                )
+                self._set_plain_text_if_changed(
+                    self.codex_skill_body_editor, str(meta.get("body", ""))
+                )
             self._update_codex_skill_call_preview()
             try:
                 self.connection_status_label.setText(f"코덱스 스킬 불러옴: {path}")
@@ -7466,6 +7838,15 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         except Exception as e:
             QMessageBox.warning(self, "스킬 불러오기 실패", str(e))
         return False
+
+    def _on_codex_skill_current_item_changed(
+        self,
+        current: Optional[QListWidgetItem],
+        previous: Optional[QListWidgetItem] = None,
+    ) -> None:
+        if current is None or current is previous:
+            return
+        self._load_selected_codex_skill(current)
 
     def _open_selected_codex_skill_in_editor(self, item: Optional[QListWidgetItem] = None) -> None:
         if not self._load_selected_codex_skill(item):
@@ -7564,12 +7945,22 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             except Exception:
                 return ""
 
+        path = _text("codex_target_path_input")
+        notebook = _text("codex_target_notebook_input")
+        section_group = _text("codex_target_group_input")
+        section = _text("codex_target_section_input")
+        name = _text("codex_target_name_input")
+        if not name:
+            name = " - ".join(part for part in (notebook, section) if part).strip()
+        if not name:
+            name = path or "새 대상"
+
         return {
-            "name": _text("codex_target_name_input") or "새 대상",
-            "path": _text("codex_target_path_input"),
-            "notebook": _text("codex_target_notebook_input"),
-            "section_group": _text("codex_target_group_input"),
-            "section": _text("codex_target_section_input"),
+            "name": name,
+            "path": path,
+            "notebook": notebook,
+            "section_group": section_group,
+            "section": section,
             "section_group_id": _text("codex_target_group_id_input"),
             "section_id": _text("codex_target_section_id_input"),
         }
@@ -7624,7 +8015,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         )
         if target_input.text() != target_text:
             target_input.setText(target_text)
-        self._schedule_codex_codegen_previews()
+        self._schedule_codex_request_surface_previews()
 
     def _codex_target_profile_from_fav_item(
         self, item: Optional[QTreeWidgetItem]
@@ -7750,9 +8141,19 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         item: Optional[QTreeWidgetItem],
         *,
         switch_to_codex: bool = False,
+        respect_pin: bool = True,
     ) -> bool:
         profile = self._codex_target_profile_from_fav_item(item)
         if not profile:
+            return False
+
+        if respect_pin and self._current_codex_target_pinned():
+            try:
+                self.connection_status_label.setText(
+                    "작업 위치가 고정되어 있어 왼쪽 패널 선택으로는 바뀌지 않습니다."
+                )
+            except Exception:
+                pass
             return False
 
         self._populate_codex_target_fields(profile)
@@ -7767,7 +8168,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 
         try:
             self.connection_status_label.setText(
-                f"코덱스 작업 위치 반영: {profile.get('path') or profile.get('name')}"
+                f"왼쪽 패널에서 선택한 전자필기장/섹션을 작업 위치에 반영: {profile.get('path') or profile.get('name')}"
             )
         except Exception:
             pass
@@ -7829,29 +8230,13 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(8)
 
+        header_row = QHBoxLayout()
+        header_row.setSpacing(6)
+
         header = QLabel("📍 OneNote 작업 위치 설정")
         header.setObjectName("CodexCardTitle")
-        layout.addWidget(header)
-
-        desc = QLabel("왼쪽 패널에서 선택한 전자필기장/섹션이 작업 위치로 들어옵니다.")
-        desc.setObjectName("CodexHeroSubtitle")
-        desc.setWordWrap(True)
-        layout.addWidget(desc)
-
-        lookup_row = QHBoxLayout()
-        lookup_row.setSpacing(6)
-        self.codex_location_lookup_toggle = QToolButton()
-        self.codex_location_lookup_toggle.setText("OneNote 조회 OFF")
-        self.codex_location_lookup_toggle.setMinimumWidth(0)
-        self.codex_location_lookup_toggle.setSizePolicy(
-            QSizePolicy.Policy.Ignored,
-            QSizePolicy.Policy.Fixed,
-        )
-        self.codex_location_lookup_toggle.setCheckable(True)
-        self.codex_location_lookup_toggle.toggled.connect(
-            self._set_codex_location_lookup_enabled
-        )
-        lookup_row.addWidget(self.codex_location_lookup_toggle, stretch=1)
+        header_row.addWidget(header)
+        header_row.addStretch(1)
 
         self.codex_location_lookup_refresh_btn = QToolButton()
         self.codex_location_lookup_refresh_btn.setText("조회")
@@ -7863,8 +8248,19 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_location_lookup_refresh_btn.clicked.connect(
             self._refresh_codex_location_lookup
         )
-        lookup_row.addWidget(self.codex_location_lookup_refresh_btn, stretch=1)
-        layout.addLayout(lookup_row)
+        header_row.addWidget(self.codex_location_lookup_refresh_btn)
+
+        self.codex_target_pin_btn = QToolButton()
+        self.codex_target_pin_btn.setCheckable(True)
+        self.codex_target_pin_btn.setMinimumWidth(0)
+        self.codex_target_pin_btn.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.codex_target_pin_btn.clicked.connect(self._toggle_current_codex_target_pin)
+        self._set_codex_target_pin_button_state(self.codex_target_pin_btn, False)
+        header_row.addWidget(self.codex_target_pin_btn)
+        layout.addLayout(header_row)
 
         lookup_form = QGridLayout()
         lookup_form.setHorizontalSpacing(6)
@@ -7883,7 +8279,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 
         add_lookup_combo(
             0,
-            "필기장",
+            "작업필기장",
             "codex_location_notebook_combo",
             self._on_codex_location_notebook_selected,
         )
@@ -7900,7 +8296,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             self._on_codex_location_section_selected,
         )
         layout.addLayout(lookup_form)
-        self._set_codex_location_lookup_enabled(False)
+        self._set_codex_location_lookup_enabled(True)
 
         form_layout = QGridLayout()
         form_layout.setSpacing(6)
@@ -7924,49 +8320,14 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             row_widget.setVisible(not hidden)
             return field
 
-        self.codex_target_name_input = add_line("위치 이름", "codex_target_name_input", "예: 업무일지 전용")
+        self.codex_target_name_input = add_line("위치 이름", "codex_target_name_input", "예: 업무일지 전용", hidden=True)
         self.codex_target_path_input = add_line("작업 경로", "codex_target_path_input", "전자필기장 > 섹션그룹 > 섹션")
-        self.codex_target_notebook_input = add_line("전자필기장", "codex_target_notebook_input")
-        self.codex_target_group_input = add_line("섹션 그룹", "codex_target_group_input")
-        self.codex_target_section_input = add_line("섹션", "codex_target_section_input")
+        self.codex_target_notebook_input = add_line("작업필기장", "codex_target_notebook_input", hidden=True)
+        self.codex_target_group_input = add_line("섹션그룹", "codex_target_group_input", hidden=True)
+        self.codex_target_section_input = add_line("섹션", "codex_target_section_input", hidden=True)
         self.codex_target_group_id_input = add_line("그룹 ID", "codex_target_group_id_input", hidden=True)
         self.codex_target_section_id_input = add_line("섹션 ID", "codex_target_section_id_input", hidden=True)
         layout.addLayout(form_layout)
-
-        actions = QHBoxLayout()
-        actions.setSpacing(6)
-
-        apply_btn = QToolButton()
-        apply_btn.setText("🎯 요청에 넣기")
-        apply_btn.setProperty("variant", "primary")
-        apply_btn.clicked.connect(self._apply_codex_target_to_request)
-
-        save_btn = QToolButton()
-        save_btn.setText("💾 위치 저장")
-        save_btn.clicked.connect(self._save_codex_target_profile)
-
-        actions.addWidget(apply_btn, stretch=2)
-        actions.addWidget(save_btn, stretch=1)
-        layout.addLayout(actions)
-
-        util_buttons = QGridLayout()
-        util_buttons.setHorizontalSpacing(6)
-        util_buttons.setVerticalSpacing(6)
-        target_tools = [
-            ("📋 위치 복사", self._copy_codex_target_profile_json_to_clipboard),
-            ("🗂️ 저장위치 복사", self._copy_codex_all_targets_json_to_clipboard),
-            ("🧭 위치조회 요청", self._copy_codex_onenote_inventory_script_to_clipboard),
-            ("📄 페이지목록 요청", self._copy_codex_page_reader_script_to_clipboard),
-        ]
-        for index, (text, cb) in enumerate(target_tools):
-            btn = QToolButton()
-            btn.setText(text)
-            btn.setMinimumHeight(28)
-            btn.setMinimumWidth(0)
-            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            btn.clicked.connect(cb)
-            util_buttons.addWidget(btn, index // 2, index % 2)
-        layout.addLayout(util_buttons)
 
         for attr in (
             "codex_target_name_input",
@@ -7979,10 +8340,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         ):
             widget = getattr(self, attr, None)
             if widget is not None:
-                widget.textChanged.connect(self._schedule_codex_codegen_previews)
+                widget.textChanged.connect(self._schedule_codex_request_surface_previews)
         self.codex_target_path_input.textChanged.connect(self._apply_codex_target_to_request)
         self._refresh_codex_target_combo()
-        self._update_codex_codegen_previews()
+        self._update_codex_request_surface_previews()
 
         return group
 
@@ -7991,15 +8352,26 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         target = self.codex_request_target_input.text().strip()
         title = self.codex_request_title_input.text().strip()
         body = self.codex_request_body_editor.toPlainText().strip()
+        skill_packages = self._selected_codex_request_skill_packages()
+        skills = self._selected_codex_request_skills()
+
+        def bullet(items: List[str], fallback: str) -> str:
+            return "\n".join(f"- {item}" for item in items) if items else f"- {fallback}"
 
         return f"""작업:
 {action}
 
-대상 경로:
+작업 위치:
 {target or "생산성도구-임시 메모 > A 미정리-생성 메모 > 미정리"}
 
 제목/이름:
 {title or "코덱스 작업"}
+
+스킬 패키지:
+{bullet(skill_packages, "선택 안 함")}
+
+사용자 스킬:
+{bullet(skills, "선택 안 함")}
 
 본문/내용:
 {body or "- 필요한 내용을 여기에 작성한다."}
@@ -8012,7 +8384,11 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         preview = getattr(self, "codex_request_preview", None)
         if preview is None:
             return
-        self._set_plain_text_if_changed(preview, self._codex_visible_request_text())
+        self._set_plain_text_if_changed(
+            preview,
+            self._codex_visible_request_text(),
+            preserve_scroll=True,
+        )
 
     def _copy_codex_request_to_clipboard(self) -> None:
         text = self._codex_request_text()
@@ -8049,26 +8425,83 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             except Exception:
                 action = ""
 
-        preset_key = ""
-        preset_combo = getattr(self, "codex_request_preset_combo", None)
-        if preset_combo is not None:
-            try:
-                preset_key = str(preset_combo.currentData() or "")
-            except Exception:
-                preset_key = ""
-
         return {
             "version": 1,
             "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "preset": preset_key,
             "request": {
                 "action": action,
                 "target": line("codex_request_target_input"),
                 "title": line("codex_request_title_input"),
                 "body": plain("codex_request_body_editor"),
+                "skill_packages": self._selected_codex_request_skill_packages(),
+                "skills": self._selected_codex_request_skills(),
             },
             "target_profile": self._codex_target_from_fields(),
         }
+
+    def _apply_codex_request_data_to_buffer(
+        self,
+        buffer: Optional[SimpleNamespace],
+        data: Dict[str, Any],
+    ) -> bool:
+        if buffer is None:
+            return False
+
+        buffers = getattr(self, "_codex_request_buffers", []) or []
+        try:
+            index = buffers.index(buffer)
+        except Exception:
+            index = max(0, self._current_codex_request_buffer_index())
+
+        current_payload = self._serialize_codex_request_buffer(buffer)
+        target_profile = (
+            data.get("target_profile", {})
+            if isinstance(data.get("target_profile"), dict)
+            else {}
+        )
+        request_target = str(data.get("target", "") or "")
+        if not request_target:
+            request_target = str(target_profile.get("path", "") or "")
+
+        splitter = getattr(buffer, "request_splitter", None)
+        splitter_sizes = data.get("splitter_sizes")
+        if splitter_sizes is None and splitter is not None:
+            try:
+                splitter_sizes = splitter.sizes()
+            except Exception:
+                splitter_sizes = None
+
+        payload = self._normalize_codex_request_buffer_entry(
+            {
+                "name": str(
+                    data.get("name")
+                    or getattr(buffer, "name", "")
+                    or self._default_codex_request_buffer_name(index)
+                ),
+                "action": str(data.get("action", current_payload.get("action", "")) or ""),
+                "target": request_target
+                or str(current_payload.get("target", "") or ""),
+                "title": str(data.get("title", current_payload.get("title", "")) or ""),
+                "body": str(data.get("body", current_payload.get("body", "")) or ""),
+                "skill_packages": data.get(
+                    "skill_packages", current_payload.get("skill_packages", [])
+                ),
+                "skills": data.get("skills", current_payload.get("skills", [])),
+                "target_profile": (
+                    target_profile
+                    if target_profile
+                    else current_payload.get("target_profile", {})
+                ),
+                "location_pinned": bool(getattr(buffer, "location_pinned", False)),
+                "splitter_sizes": splitter_sizes
+                if splitter_sizes is not None
+                else current_payload.get("splitter_sizes"),
+            },
+            index,
+        )
+        self._restore_codex_request_buffer_state(buffer, payload)
+        self._update_codex_request_surface_previews()
+        return True
 
     def _save_codex_request_draft(self) -> None:
         try:
@@ -8095,28 +8528,32 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                 request = {}
             if not isinstance(target_profile, dict):
                 target_profile = {}
+            skill_packages = request.get("skill_packages", [])
+            skills = request.get("skills", [])
+            if not isinstance(skill_packages, list):
+                skill_packages = []
+            if not isinstance(skills, list):
+                skills = []
 
-            action_combo = getattr(self, "codex_request_action_combo", None)
-            if action_combo is not None:
-                idx = action_combo.findText(str(request.get("action", "")))
-                if idx >= 0:
-                    action_combo.setCurrentIndex(idx)
-
-            target_input = getattr(self, "codex_request_target_input", None)
-            if target_input is not None:
-                target_input.setText(str(request.get("target", "")))
-
-            title_input = getattr(self, "codex_request_title_input", None)
-            if title_input is not None:
-                title_input.setText(str(request.get("title", "")))
-
-            body_editor = getattr(self, "codex_request_body_editor", None)
-            if body_editor is not None:
-                body_editor.setPlainText(str(request.get("body", "")))
-
-            if target_profile:
-                self._populate_codex_target_fields(target_profile)
-            self._update_codex_codegen_previews()
+            self._apply_codex_request_data_to_buffer(
+                self._current_codex_request_buffer(),
+                {
+                    "action": request.get("action", ""),
+                    "target": request.get("target", ""),
+                    "title": request.get("title", ""),
+                    "body": request.get("body", ""),
+                    "skill_packages": [
+                        str(item).strip() for item in skill_packages if str(item).strip()
+                    ],
+                    "skills": [
+                        str(item).strip() for item in skills if str(item).strip()
+                    ],
+                    "target_profile": target_profile,
+                },
+            )
+            self._schedule_codex_request_buffers_save(
+                self._current_codex_request_buffer()
+            )
             try:
                 self.connection_status_label.setText(f"코덱스 요청 초안 불러오기 완료: {path}")
             except Exception:
@@ -8124,10 +8561,975 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         except Exception as e:
             QMessageBox.warning(self, "요청 초안 불러오기 실패", str(e))
 
+    def _default_codex_request_buffer_name(self, index: int = 0) -> str:
+        return "작업요청" if index <= 0 else f"작업요청 {index + 1}"
+
+    def _legacy_codex_request_buffer_name(self, index: int = 0) -> str:
+        return f"프로젝트 {max(0, index) + 1}"
+
+    def _normalize_codex_request_buffer_name(self, raw: Any, index: int = 0) -> str:
+        name = str(raw or "").strip()
+        if not name:
+            return self._default_codex_request_buffer_name(index)
+
+        legacy_match = re.fullmatch(r"프로젝트(?:\s+(\d+))?", name)
+        if legacy_match:
+            try:
+                legacy_index = max(0, int(legacy_match.group(1) or (index + 1)) - 1)
+            except Exception:
+                legacy_index = index
+            return self._default_codex_request_buffer_name(legacy_index)
+
+        return name
+
+    def _next_codex_request_buffer_name(self) -> str:
+        buffers = getattr(self, "_codex_request_buffers", [])
+        existing = {
+            (getattr(buffer, "name", "") or "").strip()
+            for buffer in buffers
+            if getattr(buffer, "name", None)
+        }
+        index = 1
+        while self._default_codex_request_buffer_name(index - 1) in existing:
+            index += 1
+        return self._default_codex_request_buffer_name(index - 1)
+
+    def _sanitize_codex_request_splitter_sizes(self, raw: Any) -> List[int]:
+        if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+            try:
+                top = max(120, int(raw[0]))
+                bottom = max(84, int(raw[1]))
+                return [top, bottom]
+            except Exception:
+                pass
+        return [560, 240]
+
+    def _normalize_codex_request_buffer_entry(
+        self, raw: Any, index: int = 0
+    ) -> Dict[str, Any]:
+        data = raw if isinstance(raw, dict) else {}
+        return {
+            "name": self._normalize_codex_request_buffer_name(
+                data.get("name", ""), index
+            ),
+            "action": str(data.get("action", "") or "").strip(),
+            "target": str(data.get("target", "") or ""),
+            "title": str(data.get("title", "") or ""),
+            "body": str(data.get("body", "") or ""),
+            "skill_packages": (
+                [
+                    str(item).strip()
+                    for item in data.get("skill_packages", [])
+                    if str(item).strip()
+                ]
+                if isinstance(data.get("skill_packages"), list)
+                else []
+            ),
+            "skills": (
+                [
+                    str(item).strip()
+                    for item in data.get("skills", [])
+                    if str(item).strip()
+                ]
+                if isinstance(data.get("skills"), list)
+                else []
+            ),
+            "target_profile": (
+                dict(data.get("target_profile", {}))
+                if isinstance(data.get("target_profile"), dict)
+                else {}
+            ),
+            "location_pinned": bool(data.get("location_pinned", False)),
+            "splitter_sizes": self._sanitize_codex_request_splitter_sizes(
+                data.get("splitter_sizes")
+            ),
+        }
+
+    def _load_codex_request_buffers_config(self) -> Tuple[List[Dict[str, Any]], int]:
+        payload = self.settings.get("codex_request_buffers")
+        buffers_raw = []
+        current_index = 0
+        if isinstance(payload, dict):
+            maybe_buffers = payload.get("buffers")
+            if isinstance(maybe_buffers, list):
+                buffers_raw = maybe_buffers
+            try:
+                current_index = max(0, int(payload.get("current_index", 0)))
+            except Exception:
+                current_index = 0
+        if not buffers_raw:
+            return [self._normalize_codex_request_buffer_entry({}, 0)], 0
+        buffers = [
+            self._normalize_codex_request_buffer_entry(item, index)
+            for index, item in enumerate(buffers_raw)
+        ]
+        if current_index >= len(buffers):
+            current_index = len(buffers) - 1
+        return buffers, max(0, current_index)
+
+    def _set_codex_target_pin_button_state(
+        self, button: Optional[QToolButton], pinned: bool
+    ) -> None:
+        if button is None:
+            return
+        button.blockSignals(True)
+        button.setChecked(bool(pinned))
+        button.setText("📌 고정중" if pinned else "📌 고정핀")
+        button.setToolTip(
+            "현재 작업요청 탭의 작업 위치 고정 해제"
+            if pinned
+            else "현재 작업요청 탭의 작업 위치 고정"
+        )
+        button.blockSignals(False)
+
+    def _codex_target_pin_status_text(self, pinned: bool) -> str:
+        if pinned:
+            return "작업 위치를 고정했습니다. 왼쪽 패널 선택으로 바뀌지 않습니다."
+        return (
+            "작업 위치 고정을 해제했습니다. "
+            "왼쪽 패널에서 선택한 전자필기장/섹션이 작업 위치로 들어갑니다."
+        )
+
+    def _current_codex_target_pinned(self) -> bool:
+        buffer = self._current_codex_request_buffer()
+        if buffer is None:
+            return False
+        return bool(getattr(buffer, "location_pinned", False))
+
+    def _set_codex_target_pinned(
+        self,
+        buffer: Optional[SimpleNamespace],
+        pinned: bool,
+        *,
+        announce: bool = False,
+        persist: bool = True,
+    ) -> None:
+        if buffer is None:
+            return
+        pinned = bool(pinned)
+        buffer.location_pinned = pinned
+        self._set_codex_target_pin_button_state(
+            getattr(buffer, "target_pin_btn", None),
+            pinned,
+        )
+        if announce:
+            try:
+                self.connection_status_label.setText(
+                    self._codex_target_pin_status_text(pinned)
+                )
+            except Exception:
+                pass
+        if persist:
+            self._schedule_codex_request_buffers_save(buffer)
+
+    def _toggle_current_codex_target_pin(self, checked: bool = False) -> None:
+        self._set_codex_target_pinned(
+            self._current_codex_request_buffer(),
+            checked,
+            announce=True,
+        )
+
+    def _switch_codex_top_page(self, section: str, index: int) -> None:
+        stack_attr = (
+            "codex_harness_stacked_widget"
+            if section == "harness"
+            else "codex_remocon_stacked_widget"
+        )
+        buttons_attr = (
+            "_codex_harness_nav_buttons"
+            if section == "harness"
+            else "_codex_remocon_nav_buttons"
+        )
+        stacked = getattr(self, stack_attr, None)
+        buttons = getattr(self, buttons_attr, [])
+        if stacked is None or not (0 <= index < stacked.count()):
+            return
+        stacked.setCurrentIndex(index)
+        for i, btn in enumerate(buttons):
+            try:
+                btn.setChecked(i == index)
+            except Exception:
+                pass
+        if section == "remocon" and index > 0:
+            self._activate_codex_request_buffer(index - 1)
+
+    def _make_codex_top_nav_button(self, section: str, text: str, page_index: int) -> QToolButton:
+        btn = QToolButton()
+        btn.setObjectName("CodexTopNavButton")
+        btn.setText(text)
+        btn.setCheckable(True)
+        btn.setMinimumHeight(26)
+        btn.setMinimumWidth(0)
+        btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        if section == "remocon" and page_index == 0:
+            home_icon = getattr(self, "_icon_home", None)
+            if home_icon is None:
+                try:
+                    home_icon = self.style().standardIcon(
+                        QApplication.style().StandardPixmap.SP_DirHomeIcon
+                    )
+                except Exception:
+                    home_icon = QIcon()
+                self._icon_home = home_icon
+            if home_icon is not None and not home_icon.isNull():
+                btn.setIcon(home_icon)
+                btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        btn.setProperty("page_index", page_index)
+        btn.clicked.connect(
+            lambda checked=False, sec=section, button=btn: self._switch_codex_top_page(
+                sec, int(button.property("page_index") or 0)
+            )
+        )
+        return btn
+
+    def _refresh_codex_request_nav_buttons(self) -> None:
+        layout = getattr(self, "codex_remocon_top_nav_layout", None)
+        stacked = getattr(self, "codex_remocon_stacked_widget", None)
+        buttons = getattr(self, "_codex_remocon_nav_buttons", None)
+        dashboard_btn = getattr(self, "codex_remocon_dashboard_button", None)
+        if layout is None or stacked is None or not isinstance(buttons, list):
+            return
+
+        for buffer in getattr(self, "_codex_request_buffers", []):
+            btn = getattr(buffer, "nav_button", None)
+            if btn is None:
+                continue
+            try:
+                layout.removeWidget(btn)
+            except Exception:
+                pass
+            try:
+                btn.deleteLater()
+            except Exception:
+                pass
+            buffer.nav_button = None
+
+        new_buttons: List[QToolButton] = []
+        if dashboard_btn is not None:
+            dashboard_btn.setProperty("page_index", 0)
+            new_buttons.append(dashboard_btn)
+
+        for index, buffer in enumerate(getattr(self, "_codex_request_buffers", []), start=1):
+            btn = self._make_codex_top_nav_button("remocon", buffer.name, index)
+            layout.addWidget(btn, stretch=1)
+            buffer.nav_button = btn
+            new_buttons.append(btn)
+
+        self._codex_remocon_nav_buttons = new_buttons
+        current_index = 0
+        try:
+            current_index = stacked.currentIndex()
+        except Exception:
+            current_index = 0
+        for i, btn in enumerate(new_buttons):
+            btn.setChecked(i == current_index)
+
+    def _add_codex_request_page_to_stack(self, buffer: SimpleNamespace) -> None:
+        stacked = getattr(self, "codex_remocon_stacked_widget", None)
+        if stacked is None:
+            return
+        if stacked.indexOf(buffer.page) < 0:
+            stacked.addWidget(buffer.page)
+        self._refresh_codex_request_nav_buttons()
+
+    def _remove_codex_request_page_from_stack(self, buffer: SimpleNamespace) -> None:
+        stacked = getattr(self, "codex_remocon_stacked_widget", None)
+        layout = getattr(self, "codex_remocon_top_nav_layout", None)
+        if stacked is None:
+            return
+        try:
+            stacked.removeWidget(buffer.page)
+        except Exception:
+            pass
+        btn = getattr(buffer, "nav_button", None)
+        if btn is not None:
+            try:
+                if layout is not None:
+                    layout.removeWidget(btn)
+            except Exception:
+                pass
+            try:
+                btn.deleteLater()
+            except Exception:
+                pass
+            buffer.nav_button = None
+        self._refresh_codex_request_nav_buttons()
+
+    def _bind_codex_request_buffer(self, buffer: Optional[SimpleNamespace]) -> None:
+        mapping = {
+            "codex_target_group_widget": "target_group_widget",
+            "codex_location_lookup_refresh_btn": "location_lookup_refresh_btn",
+            "codex_target_pin_btn": "target_pin_btn",
+            "codex_location_notebook_combo": "location_notebook_combo",
+            "codex_location_group_combo": "location_group_combo",
+            "codex_location_section_combo": "location_section_combo",
+            "codex_target_name_input": "target_name_input",
+            "codex_target_path_input": "target_path_input",
+            "codex_target_notebook_input": "target_notebook_input",
+            "codex_target_group_input": "target_group_input",
+            "codex_target_section_input": "target_section_input",
+            "codex_target_group_id_input": "target_group_id_input",
+            "codex_target_section_id_input": "target_section_id_input",
+            "codex_request_group_widget": "request_group_widget",
+            "codex_request_skill_group_widget": "request_skill_group_widget",
+            "codex_request_preview_widget": "request_preview_widget",
+            "codex_request_splitter": "request_splitter",
+            "codex_request_action_combo": "request_action_combo",
+            "codex_request_target_input": "request_target_input",
+            "codex_request_title_input": "request_title_input",
+            "codex_request_body_editor": "request_body_editor",
+            "codex_request_skill_package_list": "request_skill_package_list",
+            "codex_request_skill_list": "request_skill_list",
+            "codex_request_preview": "request_preview",
+        }
+        for attr_name, buffer_attr in mapping.items():
+            setattr(
+                self,
+                attr_name,
+                getattr(buffer, buffer_attr, None) if buffer is not None else None,
+            )
+        self._active_codex_request_buffer = buffer
+
+    def _current_codex_request_buffer_index(self) -> int:
+        try:
+            return max(-1, int(getattr(self, "_active_codex_request_buffer_index", -1)))
+        except Exception:
+            return -1
+
+    def _current_codex_request_buffer(self) -> Optional[SimpleNamespace]:
+        index = self._current_codex_request_buffer_index()
+        buffers = getattr(self, "_codex_request_buffers", [])
+        if 0 <= index < len(buffers):
+            return buffers[index]
+        return None
+
+    def _restore_codex_request_buffer_state(
+        self, buffer: SimpleNamespace, data: Dict[str, Any]
+    ) -> None:
+        target_profile = (
+            data.get("target_profile", {})
+            if isinstance(data.get("target_profile"), dict)
+            else {}
+        )
+
+        target_field_map = {
+            "target_name_input": target_profile.get("name", ""),
+            "target_path_input": target_profile.get("path", ""),
+            "target_notebook_input": target_profile.get("notebook", ""),
+            "target_group_input": target_profile.get("section_group", ""),
+            "target_section_input": target_profile.get("section", ""),
+            "target_group_id_input": target_profile.get("section_group_id", ""),
+            "target_section_id_input": target_profile.get("section_id", ""),
+        }
+        action_combo = getattr(buffer, "request_action_combo", None)
+        target_input = getattr(buffer, "request_target_input", None)
+        title_input = getattr(buffer, "request_title_input", None)
+        body_editor = getattr(buffer, "request_body_editor", None)
+        request_skill_package_list = getattr(buffer, "request_skill_package_list", None)
+        request_skill_list = getattr(buffer, "request_skill_list", None)
+        splitter = getattr(buffer, "request_splitter", None)
+        with self._block_widget_signals(
+            getattr(buffer, "target_name_input", None),
+            getattr(buffer, "target_path_input", None),
+            getattr(buffer, "target_notebook_input", None),
+            getattr(buffer, "target_group_input", None),
+            getattr(buffer, "target_section_input", None),
+            getattr(buffer, "target_group_id_input", None),
+            getattr(buffer, "target_section_id_input", None),
+            getattr(buffer, "location_notebook_combo", None),
+            getattr(buffer, "location_group_combo", None),
+            getattr(buffer, "location_section_combo", None),
+            action_combo,
+            target_input,
+            title_input,
+            body_editor,
+            request_skill_package_list,
+            request_skill_list,
+            splitter,
+        ):
+            for attr, value in target_field_map.items():
+                self._set_line_edit_text_if_changed(
+                    getattr(buffer, attr, None), str(value or "")
+                )
+
+            for combo_attr, key in (
+                ("location_notebook_combo", "notebook"),
+                ("location_group_combo", "section_group"),
+                ("location_section_combo", "section"),
+            ):
+                self._set_combo_text_if_changed(
+                    getattr(buffer, combo_attr, None),
+                    str(target_profile.get(key, "") or ""),
+                )
+
+            self._set_combo_text_if_changed(
+                action_combo,
+                str(data.get("action", "") or ""),
+            )
+            self._set_line_edit_text_if_changed(
+                target_input, str(data.get("target", "") or "")
+            )
+            self._set_line_edit_text_if_changed(
+                title_input, str(data.get("title", "") or "")
+            )
+            self._set_plain_text_if_changed(
+                body_editor, str(data.get("body", "") or "")
+            )
+
+            self._populate_codex_request_skill_package_choices(
+                request_skill_package_list,
+                (
+                    [
+                        str(item).strip()
+                        for item in data.get("skill_packages", [])
+                        if str(item).strip()
+                    ]
+                    if isinstance(data.get("skill_packages"), list)
+                    else []
+                ),
+            )
+            self._populate_codex_request_skill_choices(
+                request_skill_list,
+                (
+                    [
+                        str(item).strip()
+                        for item in data.get("skills", [])
+                        if str(item).strip()
+                    ]
+                    if isinstance(data.get("skills"), list)
+                    else []
+                ),
+            )
+
+            if splitter is not None:
+                splitter.setSizes(
+                    self._sanitize_codex_request_splitter_sizes(
+                        data.get("splitter_sizes")
+                    )
+                )
+
+    def _serialize_codex_request_buffer(
+        self, buffer: Optional[SimpleNamespace]
+    ) -> Dict[str, Any]:
+        if buffer is None:
+            return self._normalize_codex_request_buffer_entry({}, 0)
+
+        action_combo = getattr(buffer, "request_action_combo", None)
+        target_input = getattr(buffer, "request_target_input", None)
+        title_input = getattr(buffer, "request_title_input", None)
+        body_editor = getattr(buffer, "request_body_editor", None)
+        request_skill_package_list = getattr(buffer, "request_skill_package_list", None)
+        request_skill_list = getattr(buffer, "request_skill_list", None)
+        splitter = getattr(buffer, "request_splitter", None)
+
+        def _line(attr: str) -> str:
+            widget = getattr(buffer, attr, None)
+            if widget is None:
+                return ""
+            try:
+                return widget.text().strip()
+            except Exception:
+                return ""
+
+        action = ""
+        if action_combo is not None:
+            try:
+                action = action_combo.currentText().strip()
+            except Exception:
+                action = ""
+
+        target = ""
+        if target_input is not None:
+            try:
+                target = target_input.text()
+            except Exception:
+                target = ""
+
+        title = ""
+        if title_input is not None:
+            try:
+                title = title_input.text()
+            except Exception:
+                title = ""
+
+        body = ""
+        if body_editor is not None:
+            try:
+                body = body_editor.toPlainText()
+            except Exception:
+                body = ""
+
+        splitter_sizes = [560, 240]
+        if splitter is not None:
+            try:
+                splitter_sizes = self._sanitize_codex_request_splitter_sizes(
+                    splitter.sizes()
+                )
+            except Exception:
+                splitter_sizes = [560, 240]
+
+        return {
+            "name": (getattr(buffer, "name", "") or "").strip()
+            or self._default_codex_request_buffer_name(),
+            "action": action,
+            "target": target,
+            "title": title,
+            "body": body,
+            "skill_packages": self._selected_codex_request_skill_packages(
+                request_skill_package_list
+            ),
+            "skills": self._selected_codex_request_skills(request_skill_list),
+            "target_profile": {
+                "name": _line("target_name_input"),
+                "path": _line("target_path_input"),
+                "notebook": _line("target_notebook_input"),
+                "section_group": _line("target_group_input"),
+                "section": _line("target_section_input"),
+                "section_group_id": _line("target_group_id_input"),
+                "section_id": _line("target_section_id_input"),
+            },
+            "location_pinned": bool(getattr(buffer, "location_pinned", False)),
+            "splitter_sizes": splitter_sizes,
+        }
+
+    def _collect_codex_request_buffers_state(self) -> Dict[str, Any]:
+        buffers = getattr(self, "_codex_request_buffers", [])
+        current_index = self._current_codex_request_buffer_index()
+        if current_index < 0 and buffers:
+            current_index = 0
+        state = {
+            "current_index": max(0, current_index),
+            "buffers": [
+                self._serialize_codex_request_buffer(buffer) for buffer in buffers
+            ],
+        }
+        self._codex_request_buffers_state_cache = copy.deepcopy(state)
+        return state
+
+    def _codex_request_buffers_state_for_save(
+        self, buffer: Optional[SimpleNamespace] = None
+    ) -> Dict[str, Any]:
+        if buffer is None:
+            return self._collect_codex_request_buffers_state()
+
+        buffers = getattr(self, "_codex_request_buffers", [])
+        cache = getattr(self, "_codex_request_buffers_state_cache", None)
+        if not (
+            isinstance(cache, dict)
+            and isinstance(cache.get("buffers"), list)
+            and len(cache.get("buffers", [])) == len(buffers)
+        ):
+            return self._collect_codex_request_buffers_state()
+
+        try:
+            index = buffers.index(buffer)
+        except Exception:
+            return self._collect_codex_request_buffers_state()
+
+        current_index = self._current_codex_request_buffer_index()
+        if current_index < 0 and buffers:
+            current_index = 0
+        cache["current_index"] = max(0, current_index)
+        cache["buffers"][index] = self._serialize_codex_request_buffer(buffer)
+        return copy.deepcopy(cache)
+
+    def _schedule_codex_request_buffers_save(
+        self, buffer: Optional[SimpleNamespace] = None, *_args
+    ) -> None:
+        if buffer is not None and not isinstance(buffer, SimpleNamespace):
+            buffer = None
+        try:
+            payload = self._codex_request_buffers_state_for_save(buffer)
+            if self.settings.get("codex_request_buffers") == payload:
+                return
+            self.settings["codex_request_buffers"] = copy.deepcopy(payload)
+        except Exception as e:
+            print(f"[WARN] 작업요청 버퍼 상태 저장 예약 실패: {e}")
+            return
+        self._save_settings_to_file()
+
+    def _connect_codex_request_buffer_save_signals(
+        self, buffer: SimpleNamespace
+    ) -> None:
+        splitter = getattr(buffer, "request_splitter", None)
+        if splitter is not None:
+            splitter.splitterMoved.connect(
+                lambda _pos, _index, buf=buffer: self._schedule_codex_request_buffers_save(
+                    buf
+                )
+            )
+
+        for attr in (
+            "target_name_input",
+            "target_path_input",
+            "target_notebook_input",
+            "target_group_input",
+            "target_section_input",
+            "target_group_id_input",
+            "target_section_id_input",
+        ):
+            widget = getattr(buffer, attr, None)
+            if widget is not None:
+                widget.textChanged.connect(
+                    lambda _text="", buf=buffer: self._schedule_codex_request_buffers_save(
+                        buf
+                    )
+                )
+
+        action_combo = getattr(buffer, "request_action_combo", None)
+        if action_combo is not None:
+            action_combo.currentIndexChanged.connect(
+                lambda _index=0, buf=buffer: self._schedule_codex_request_buffers_save(
+                    buf
+                )
+            )
+
+        for attr in ("request_target_input", "request_title_input"):
+            widget = getattr(buffer, attr, None)
+            if widget is not None:
+                widget.textChanged.connect(
+                    lambda _text="", buf=buffer: self._schedule_codex_request_buffers_save(
+                        buf
+                    )
+                )
+
+        body_editor = getattr(buffer, "request_body_editor", None)
+        if body_editor is not None:
+            body_editor.textChanged.connect(
+                lambda buf=buffer: self._schedule_codex_request_buffers_save(buf)
+            )
+
+        for attr in ("request_skill_package_list", "request_skill_list"):
+            list_widget = getattr(buffer, attr, None)
+            if list_widget is not None:
+                list_widget.itemChanged.connect(
+                    lambda _item=None, buf=buffer: self._schedule_codex_request_buffers_save(
+                        buf
+                    )
+                )
+
+    def _refresh_codex_request_buffer_controls(self) -> None:
+        count = len(getattr(self, "_codex_request_buffers", []))
+        top_remove_btn = getattr(self, "codex_request_buffer_top_remove_btn", None)
+        if top_remove_btn is not None:
+            top_remove_btn.setEnabled(count > 1)
+
+        current_buffer = self._current_codex_request_buffer()
+        current_name = ""
+        if current_buffer is not None:
+            current_name = (getattr(current_buffer, "name", "") or "").strip()
+        if not current_name and count > 0:
+            current_name = self._default_codex_request_buffer_name(
+                max(0, self._current_codex_request_buffer_index())
+            )
+
+        summary_label = getattr(self, "codex_request_buffer_home_value", None)
+        if summary_label is not None:
+            self._set_label_text_if_changed(
+                summary_label,
+                current_name or "작업요청 탭 없음",
+            )
+
+        count_label = getattr(self, "codex_request_buffer_count_value", None)
+        if count_label is not None:
+            self._set_label_text_if_changed(count_label, f"총 {count}개")
+
+    def _build_codex_request_buffer_page(
+        self, data: Optional[Dict[str, Any]] = None
+    ) -> SimpleNamespace:
+        index = len(getattr(self, "_codex_request_buffers", []))
+        data = self._normalize_codex_request_buffer_entry(data or {}, index)
+
+        page = QWidget()
+        page.setObjectName("CodexPageContent")
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(4, 4, 4, 6)
+        page_layout.setSpacing(4)
+
+        request_scroll = QScrollArea()
+        request_scroll.setObjectName("CodexPageScroll")
+        request_scroll.setWidgetResizable(True)
+        request_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        request_scroll.setViewportMargins(0, 0, 0, 0)
+
+        request_content = QWidget()
+        request_content.setObjectName("CodexPageContent")
+        request_content.setMinimumWidth(0)
+        request_content.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        request_layout = QVBoxLayout(request_content)
+        request_layout.setContentsMargins(8, 8, 8, 10)
+        request_layout.setSpacing(8)
+
+        target_group_widget = self._build_codex_target_group()
+        request_layout.addWidget(target_group_widget)
+
+        request_group_widget = self._build_codex_request_group()
+        request_layout.addWidget(request_group_widget)
+        request_skill_group_widget = self._build_codex_request_skill_group()
+        request_layout.addWidget(request_skill_group_widget)
+        request_layout.addStretch(1)
+        request_scroll.setWidget(request_content)
+
+        preview_widget = self._build_codex_request_preview_group()
+
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(8)
+        splitter.addWidget(request_scroll)
+        splitter.addWidget(preview_widget)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.setSizes(
+            self._sanitize_codex_request_splitter_sizes(data.get("splitter_sizes"))
+        )
+        splitter.splitterMoved.connect(self._schedule_splitter_state_save)
+        page_layout.addWidget(splitter, stretch=1)
+
+        buffer = SimpleNamespace(
+            name=data.get("name", self._default_codex_request_buffer_name(index)),
+            page=page,
+            target_group_widget=target_group_widget,
+            location_lookup_refresh_btn=getattr(self, "codex_location_lookup_refresh_btn", None),
+            target_pin_btn=getattr(self, "codex_target_pin_btn", None),
+            location_notebook_combo=getattr(self, "codex_location_notebook_combo", None),
+            location_group_combo=getattr(self, "codex_location_group_combo", None),
+            location_section_combo=getattr(self, "codex_location_section_combo", None),
+            target_name_input=getattr(self, "codex_target_name_input", None),
+            target_path_input=getattr(self, "codex_target_path_input", None),
+            target_notebook_input=getattr(self, "codex_target_notebook_input", None),
+            target_group_input=getattr(self, "codex_target_group_input", None),
+            target_section_input=getattr(self, "codex_target_section_input", None),
+            target_group_id_input=getattr(self, "codex_target_group_id_input", None),
+            target_section_id_input=getattr(self, "codex_target_section_id_input", None),
+            request_group_widget=request_group_widget,
+            request_skill_group_widget=request_skill_group_widget,
+            request_preview_widget=preview_widget,
+            request_scroll=request_scroll,
+            request_splitter=splitter,
+            request_action_combo=getattr(self, "codex_request_action_combo", None),
+            request_target_input=getattr(self, "codex_request_target_input", None),
+            request_title_input=getattr(self, "codex_request_title_input", None),
+            request_body_editor=getattr(self, "codex_request_body_editor", None),
+            request_skill_package_list=getattr(self, "codex_request_skill_package_list", None),
+            request_skill_list=getattr(self, "codex_request_skill_list", None),
+            request_preview=getattr(self, "codex_request_preview", None),
+            location_pinned=bool(data.get("location_pinned", False)),
+        )
+
+        self._bind_codex_request_buffer(buffer)
+        self._set_codex_target_pinned(
+            buffer,
+            bool(data.get("location_pinned", False)),
+            persist=False,
+        )
+        self._restore_codex_request_buffer_state(buffer, data)
+        self._apply_codex_target_to_request()
+        self._update_codex_request_preview()
+        self._connect_codex_request_buffer_save_signals(buffer)
+
+        return buffer
+
+    def _activate_codex_request_buffer(self, index: int) -> None:
+        buffers = getattr(self, "_codex_request_buffers", [])
+        if not (0 <= index < len(buffers)):
+            self._bind_codex_request_buffer(None)
+            self._active_codex_request_buffer_index = -1
+            self._refresh_codex_request_buffer_controls()
+            return
+        self._active_codex_request_buffer_index = index
+        self._bind_codex_request_buffer(buffers[index])
+        self._set_codex_target_pinned(
+            buffers[index],
+            bool(getattr(buffers[index], "location_pinned", False)),
+            persist=False,
+        )
+        self._refresh_codex_request_buffer_controls()
+        self._update_codex_request_surface_previews()
+
+    def _on_codex_request_buffer_changed(self, index: int) -> None:
+        self._activate_codex_request_buffer(index)
+        self._schedule_codex_request_buffers_save(
+            self._current_codex_request_buffer()
+        )
+
+    def _open_codex_request_page(self) -> None:
+        index = self._current_codex_request_buffer_index()
+        if index < 0 and getattr(self, "_codex_request_buffers", []):
+            index = 0
+        if index >= 0:
+            self._switch_codex_top_page("remocon", index + 1)
+
+    def _add_codex_request_buffer_from_home(self) -> None:
+        self._add_codex_request_buffer()
+        self._open_codex_request_page()
+
+    def _rename_codex_request_buffer_at(self, index: int) -> None:
+        buffers = getattr(self, "_codex_request_buffers", [])
+        if not (0 <= index < len(buffers)):
+            return
+        buffer = buffers[index]
+        current_name = (getattr(buffer, "name", "") or "").strip() or self._default_codex_request_buffer_name(index)
+        name, ok = QInputDialog.getText(
+            self, "작업요청 이름 변경", "이름:", text=current_name
+        )
+        if not ok:
+            return
+        name = name.strip()
+        if not name:
+            QMessageBox.information(self, "안내", "작업요청 이름을 입력하세요.")
+            return
+        buffer.name = name
+        nav_button = getattr(buffer, "nav_button", None)
+        if nav_button is not None:
+            nav_button.setText(name)
+        self._refresh_codex_request_buffer_controls()
+        self._schedule_codex_request_buffers_save(buffer)
+        try:
+            self.connection_status_label.setText("작업요청 이름을 변경했습니다.")
+        except Exception:
+            pass
+
+    def _rename_current_codex_request_buffer(self) -> None:
+        index = self._current_codex_request_buffer_index()
+        if index >= 0:
+            self._rename_codex_request_buffer_at(index)
+
+    def _codex_request_buffer_has_content(self, buffer: Optional[SimpleNamespace]) -> bool:
+        if buffer is None:
+            return False
+        payload = self._serialize_codex_request_buffer(buffer)
+        return any(
+            str(payload.get(key, "") or "").strip()
+            for key in ("target", "title", "body")
+        )
+
+    def _delete_codex_request_buffer_at(self, index: int) -> None:
+        buffers = getattr(self, "_codex_request_buffers", [])
+        if not (0 <= index < len(buffers)):
+            return
+        if len(buffers) <= 1:
+            QMessageBox.information(
+                self, "안내", "작업요청 버퍼는 최소 1개는 있어야 합니다."
+            )
+            return
+
+        buffer = buffers[index]
+        name = (getattr(buffer, "name", "") or "").strip() or self._default_codex_request_buffer_name(index)
+        if self._codex_request_buffer_has_content(buffer):
+            answer = QMessageBox.question(
+                self,
+                "작업요청 삭제",
+                f"'{name}' 버퍼를 삭제하시겠습니까?\n입력한 내용도 함께 제거됩니다.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+        buffers.pop(index)
+        self._remove_codex_request_page_from_stack(buffer)
+        try:
+            buffer.page.deleteLater()
+        except Exception:
+            pass
+
+        next_index = min(index, len(buffers) - 1)
+        if buffers:
+            self._activate_codex_request_buffer(max(0, next_index))
+            self._switch_codex_top_page("remocon", max(0, next_index) + 1)
+        else:
+            self._bind_codex_request_buffer(None)
+            self._switch_codex_top_page("remocon", 0)
+        self._refresh_codex_request_buffer_controls()
+        self._schedule_codex_request_buffers_save()
+        try:
+            self.connection_status_label.setText("작업요청 버퍼를 제거했습니다.")
+        except Exception:
+            pass
+
+    def _remove_current_codex_request_buffer(self) -> None:
+        index = self._current_codex_request_buffer_index()
+        if index >= 0:
+            self._delete_codex_request_buffer_at(index)
+
+    def _add_codex_request_buffer(self) -> None:
+        buffers = getattr(self, "_codex_request_buffers", None)
+        if buffers is None:
+            return
+
+        splitter_sizes = [560, 240]
+        current_buffer = self._current_codex_request_buffer()
+        if current_buffer is not None:
+            splitter_sizes = self._sanitize_codex_request_splitter_sizes(
+                getattr(current_buffer, "request_splitter", None).sizes()
+                if getattr(current_buffer, "request_splitter", None) is not None
+                else None
+            )
+
+        data = {
+            "name": self._next_codex_request_buffer_name(),
+            "target": (
+                getattr(self, "codex_request_target_input", None).text().strip()
+                if getattr(self, "codex_request_target_input", None) is not None
+                else ""
+            ),
+            "target_profile": self._codex_target_from_fields(),
+            "splitter_sizes": splitter_sizes,
+        }
+        buffer = self._build_codex_request_buffer_page(data)
+        buffers.append(buffer)
+        self._add_codex_request_page_to_stack(buffer)
+        self._activate_codex_request_buffer(len(buffers) - 1)
+        self._switch_codex_top_page("remocon", len(buffers))
+        self._refresh_codex_request_buffer_controls()
+        self._schedule_codex_request_buffers_save()
+        try:
+            self.connection_status_label.setText("작업요청 버퍼를 추가했습니다.")
+        except Exception:
+            pass
+
+    def _on_codex_request_buffer_context_menu(self, pos) -> None:
+        return
+
+    def _initialize_codex_request_buffers(self) -> None:
+        buffers, current_index = self._load_codex_request_buffers_config()
+        self._codex_request_buffers = []
+        for data in buffers:
+            buffer = self._build_codex_request_buffer_page(data)
+            self._codex_request_buffers.append(buffer)
+            self._add_codex_request_page_to_stack(buffer)
+        if self._codex_request_buffers:
+            self._activate_codex_request_buffer(
+                max(0, min(current_index, len(self._codex_request_buffers) - 1))
+            )
+        else:
+            self._bind_codex_request_buffer(None)
+        self._refresh_codex_request_buffer_controls()
+        self._schedule_codex_request_buffers_save()
+
     def _codex_execution_checklist_text(self) -> str:
         payload = self._codex_request_draft_payload()
         request = payload.get("request", {})
         target = payload.get("target_profile", {})
+        skill_packages = [
+            str(item).strip()
+            for item in request.get("skill_packages", [])
+            if str(item).strip()
+        ] if isinstance(request.get("skill_packages"), list) else []
+        skills = [
+            str(item).strip()
+            for item in request.get("skills", [])
+            if str(item).strip()
+        ] if isinstance(request.get("skills"), list) else []
+
+        def bullet(items: List[str], fallback: str) -> str:
+            return "\n".join(f"- {item}" for item in items) if items else f"- {fallback}"
+
         return f"""# OneNote 작업 실행 순서
 생성 시각: {time.strftime("%Y-%m-%d %H:%M:%S")}
 
@@ -8136,6 +9538,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 - 작업: {request.get("action", "") or "미지정"}
 - 제목/이름: {request.get("title", "") or "미지정"}
 - 대상 경로: {request.get("target", "") or target.get("path", "") or "미지정"}
+- 스킬 패키지:
+{bullet(skill_packages, "선택 안 함")}
+- 사용자 스킬:
+{bullet(skills, "선택 안 함")}
 
 ## 실행 전
 
@@ -8175,8 +9581,11 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         current = body_editor.toPlainText().rstrip()
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         addition = f"클립보드 자료 ({stamp}):\n{clip}"
-        body_editor.setPlainText((current + "\n\n" + addition).strip())
-        self._update_codex_codegen_previews()
+        self._set_plain_text_if_changed(
+            body_editor,
+            (current + "\n\n" + addition).strip(),
+            preserve_scroll=True,
+        )
         try:
             self.connection_status_label.setText("클립보드 텍스트를 코덱스 요청 본문에 추가했습니다.")
         except Exception:
@@ -8190,8 +9599,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         if not clip:
             QMessageBox.information(self, "클립보드 비어 있음", "요청 본문으로 교체할 클립보드 텍스트가 없습니다.")
             return
-        body_editor.setPlainText(clip)
-        self._update_codex_codegen_previews()
+        self._set_plain_text_if_changed(body_editor, clip, preserve_scroll=True)
         try:
             self.connection_status_label.setText("클립보드 텍스트로 코덱스 요청 본문을 교체했습니다.")
         except Exception:
@@ -8207,6 +9615,16 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             request = self._codex_request_draft_payload().get("request", {})
         except Exception:
             request = {}
+        skill_packages = [
+            str(item).strip()
+            for item in request.get("skill_packages", [])
+            if str(item).strip()
+        ] if isinstance(request.get("skill_packages"), list) else []
+        skills = [
+            str(item).strip()
+            for item in request.get("skills", [])
+            if str(item).strip()
+        ] if isinstance(request.get("skills"), list) else []
 
         order_no = ""
         skill_name = ""
@@ -8215,6 +9633,9 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             skill_name = self.codex_skill_name_input.text().strip()
         except Exception:
             pass
+
+        def bullet(items: List[str], fallback: str) -> str:
+            return "\n".join(f"  - {item}" for item in items) if items else f"  - {fallback}"
 
         return f"""아래 OneNote 작업을 바로 수행해라.
 
@@ -8226,6 +9647,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 - 유형: {request.get("action", "") or "미지정"}
 - 제목/이름: {request.get("title", "") or "미지정"}
 - 대상 경로: {request.get("target", "") or target.get("path", "") or "미지정"}
+- 스킬 패키지:
+{bullet(skill_packages, "선택 안 함")}
+- 사용자 스킬:
+{bullet(skills, "선택 안 함")}
 
 본문:
 {request.get("body", "") or "- 사용자가 제공한 내용을 OneNote에 정리한다."}
@@ -8343,6 +9768,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             parts.append(self.codex_request_target_input.text())
             parts.append(self.codex_request_title_input.text())
             parts.append(self.codex_request_body_editor.toPlainText())
+            parts.extend(self._selected_codex_request_skill_packages())
+            parts.extend(self._selected_codex_request_skills())
         except Exception:
             pass
         return "\n".join(p for p in parts if p)
@@ -8433,154 +9860,6 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         except Exception:
             pass
 
-    def _codex_request_presets(self) -> Dict[str, Dict[str, str]]:
-        today = time.strftime("%Y-%m-%d")
-        return {
-            "quick_note": {
-                "name": "빠른 메모",
-                "action": "페이지 추가",
-                "title": f"{today} 빠른 메모",
-                "body": """핵심:
--
-
-세부 내용:
--
-
-다음 행동:
--
-""",
-            },
-            "meeting": {
-                "name": "회의록",
-                "action": "나의 기본 글쓰기 형식으로 페이지 작성",
-                "title": f"{today} 회의록",
-                "body": """회의명:
-참석자:
-
-논의 요약:
--
-
-결정 사항:
--
-
-액션 아이템:
-- 담당자 / 마감 / 확인 방법:
-
-보류/리스크:
--
-""",
-            },
-            "daily_log": {
-                "name": "업무일지",
-                "action": "나의 기본 글쓰기 형식으로 페이지 작성",
-                "title": f"{today} 업무일지",
-                "body": """오늘 한 일:
--
-
-결정한 것:
--
-
-막힌 것:
--
-
-다음 행동:
--
-""",
-            },
-            "project_plan": {
-                "name": "작업 계획",
-                "action": "페이지 추가",
-                "title": "작업 계획",
-                "body": """목표:
--
-
-범위:
-- 포함:
-- 제외:
-
-실행 순서:
-1.
-2.
-3.
-
-검증:
--
-
-리스크:
--
-""",
-            },
-            "cleanup": {
-                "name": "OneNote 정리",
-                "action": "나의 기본 글쓰기 형식으로 페이지 작성",
-                "title": "OneNote 정리 계획",
-                "body": """현재 위치:
--
-
-바꿀 위치:
--
-
-정리할 항목:
--
-
-보존할 항목:
--
-
-검증 방법:
-- 작업 전후 구조 확인
-""",
-            },
-            "weekly_review": {
-                "name": "주간 회고",
-                "action": "페이지 추가",
-                "title": f"{today} 주간 회고",
-                "body": """이번 주 완료:
--
-
-이번 주 미완료:
--
-
-배운 점:
--
-
-다음 주 우선순위:
-1.
-2.
-3.
-""",
-            },
-        }
-
-    def _apply_codex_request_preset(self) -> None:
-        combo = getattr(self, "codex_request_preset_combo", None)
-        if combo is None:
-            return
-        preset = self._codex_request_presets().get(combo.currentData())
-        if not preset:
-            return
-
-        action_combo = getattr(self, "codex_request_action_combo", None)
-        if action_combo is not None:
-            idx = action_combo.findText(preset.get("action", ""))
-            if idx >= 0:
-                action_combo.setCurrentIndex(idx)
-
-        title_input = getattr(self, "codex_request_title_input", None)
-        if title_input is not None:
-            title_input.setText(preset.get("title", ""))
-
-        body_editor = getattr(self, "codex_request_body_editor", None)
-        if body_editor is not None:
-            body_editor.setPlainText(preset.get("body", ""))
-
-        self._update_codex_codegen_previews()
-        try:
-            self.connection_status_label.setText(
-                f"요청 양식 적용: {preset.get('name', '')}"
-            )
-        except Exception:
-            pass
-
     def _new_codex_skill_from_current_request(self) -> None:
         required = (
             "codex_skill_order_input",
@@ -8632,6 +9911,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 
         self.codex_skill_order_input.setText(self._codex_next_skill_order())
         self.codex_skill_name_input.setText(skill_name)
+        self._set_codex_skill_category_value("", action, title, trigger)
         self.codex_skill_trigger_input.setText(trigger)
         self.codex_skill_body_editor.setPlainText(skill_body)
         self._update_codex_skill_call_preview()
@@ -8661,108 +9941,132 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         form.setColumnMinimumWidth(0, 48)
         form.setColumnStretch(1, 1)
 
-        self.codex_request_preset_combo = WheelSafeComboBox()
-        self._configure_codex_lookup_combo(self.codex_request_preset_combo)
-        for key, preset in self._codex_request_presets().items():
-            self.codex_request_preset_combo.addItem(preset.get("name", key), key)
-        form.addWidget(QLabel("양식"), 0, 0)
-        preset_row = QHBoxLayout()
-        preset_row.setSpacing(6)
-        preset_row.addWidget(self.codex_request_preset_combo, stretch=1)
-        preset_apply_btn = QToolButton()
-        preset_apply_btn.setText("적용")
-        preset_apply_btn.clicked.connect(self._apply_codex_request_preset)
-        preset_row.addWidget(preset_apply_btn)
-        form.addLayout(preset_row, 0, 1)
-
         self.codex_request_action_combo = WheelSafeComboBox()
         self._configure_codex_lookup_combo(self.codex_request_action_combo)
         self.codex_request_action_combo.addItems(
             ["페이지 추가", "새 섹션 생성", "섹션 그룹 생성", "기본 형식 작성"]
         )
-        self.codex_request_action_combo.currentIndexChanged.connect(self._schedule_codex_codegen_previews)
-        form.addWidget(QLabel("작업"), 1, 0)
-        form.addWidget(self.codex_request_action_combo, 1, 1)
+        self.codex_request_action_combo.currentIndexChanged.connect(
+            self._schedule_codex_request_surface_previews
+        )
+        form.addWidget(QLabel("작업"), 0, 0)
+        form.addWidget(self.codex_request_action_combo, 0, 1)
 
+        self.codex_request_target_label = QLabel("경로")
         self.codex_request_target_input = QLineEdit()
         self.codex_request_target_input.setPlaceholderText("전자필기장 > 섹션그룹 > 섹션")
-        self.codex_request_target_input.textChanged.connect(self._schedule_codex_codegen_previews)
-        form.addWidget(QLabel("경로"), 2, 0)
-        form.addWidget(self.codex_request_target_input, 2, 1)
+        self.codex_request_target_input.textChanged.connect(
+            self._schedule_codex_request_surface_previews
+        )
+        self.codex_request_target_label.setVisible(False)
+        self.codex_request_target_input.setVisible(False)
+        form.addWidget(self.codex_request_target_label, 1, 0)
+        form.addWidget(self.codex_request_target_input, 1, 1)
 
         self.codex_request_title_input = QLineEdit()
         self.codex_request_title_input.setPlaceholderText("항목의 이름을 입력하세요...")
-        self.codex_request_title_input.textChanged.connect(self._schedule_codex_codegen_previews)
-        form.addWidget(QLabel("제목"), 3, 0)
-        form.addWidget(self.codex_request_title_input, 3, 1)
+        self.codex_request_title_input.textChanged.connect(
+            self._schedule_codex_request_surface_previews
+        )
+        form.addWidget(QLabel("제목"), 2, 0)
+        form.addWidget(self.codex_request_title_input, 2, 1)
 
         layout.addLayout(form)
 
         self.codex_request_body_editor = QTextEdit()
         self.codex_request_body_editor.setPlaceholderText("구체적인 작업 지시 내용을 입력하세요. (Shift+Enter로 줄바꿈)")
         self.codex_request_body_editor.setMinimumHeight(130)
-        self.codex_request_body_editor.textChanged.connect(self._schedule_codex_codegen_previews)
+        self.codex_request_body_editor.textChanged.connect(
+            self._schedule_codex_request_surface_previews
+        )
         layout.addWidget(self.codex_request_body_editor)
 
-        actions = QHBoxLayout()
-        actions.setSpacing(8)
+        return group
 
-        copy_btn = QToolButton()
-        copy_btn.setText("🚀 작업요청 복사")
-        copy_btn.setProperty("variant", "primary")
-        copy_btn.setMinimumHeight(38)
-        copy_btn.setMinimumWidth(0)
-        copy_btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        copy_btn.clicked.connect(self._copy_codex_request_to_clipboard)
+    def _build_codex_request_skill_group(self) -> QWidget:
+        group = QWidget()
+        group.setObjectName("CodexCard")
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(12, 10, 12, 12)
+        layout.setSpacing(8)
 
-        draft_btn = QToolButton()
-        draft_btn.setText("💾 초안")
-        draft_btn.setMinimumHeight(38)
-        draft_btn.setFixedWidth(66)
-        draft_btn.clicked.connect(self._save_codex_request_draft)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(6)
+        header = QLabel("스킬 추가")
+        header.setObjectName("CodexCardTitle")
+        header_row.addWidget(header)
+        header_row.addStretch(1)
 
-        load_btn = QToolButton()
-        load_btn.setText("📂 불러오기")
-        load_btn.setMinimumHeight(38)
-        load_btn.setFixedWidth(86)
-        load_btn.clicked.connect(self._load_codex_request_draft)
+        refresh_btn = QToolButton()
+        refresh_btn.setText("새로고침")
+        refresh_btn.clicked.connect(self._refresh_all_codex_request_skill_choices)
+        header_row.addWidget(refresh_btn)
+        layout.addLayout(header_row)
 
-        actions.addWidget(copy_btn)
-        actions.addWidget(draft_btn)
-        actions.addWidget(load_btn)
-        layout.addLayout(actions)
+        package_label = QLabel("스킬 패키지")
+        layout.addWidget(package_label)
 
-        tool_grid = QGridLayout()
-        tool_grid.setHorizontalSpacing(6)
-        tool_grid.setVerticalSpacing(6)
-        tool_specs = [
-            ("📎 붙인내용 추가", self._append_clipboard_to_codex_request_body),
-            ("♻️ 붙인내용 교체", self._replace_codex_request_body_from_clipboard),
-            ("✔️ 실행순서 복사", self._copy_codex_execution_checklist_to_clipboard),
-            ("🧩 짧은요청 복사", self._copy_codex_compact_prompt_to_clipboard),
-            ("🛡️ 검토요청 복사", self._copy_codex_review_prompt_to_clipboard),
-            ("🪜 단계정리 복사", self._copy_codex_task_breakdown_prompt_to_clipboard),
-            ("📣 보고양식 복사", self._copy_codex_completion_report_template_to_clipboard),
-            ("🎯 맞는스킬 선택", self._select_recommended_codex_skill),
-            ("🧠 스킬로 만들기", self._new_codex_skill_from_current_request),
-        ]
-        for index, (text, cb) in enumerate(tool_specs):
-            btn = QToolButton()
-            btn.setText(text)
-            btn.setMinimumHeight(28)
-            btn.setMinimumWidth(0)
-            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            btn.clicked.connect(cb)
-            tool_grid.addWidget(btn, index // 2, index % 2)
-        layout.addLayout(tool_grid)
+        self.codex_request_skill_package_list = QListWidget()
+        self.codex_request_skill_package_list.setSelectionMode(
+            QAbstractItemView.SelectionMode.NoSelection
+        )
+        self.codex_request_skill_package_list.setMinimumHeight(116)
+        self.codex_request_skill_package_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.codex_request_skill_package_list.itemChanged.connect(
+            self._schedule_codex_request_surface_previews
+        )
+        layout.addWidget(self.codex_request_skill_package_list)
 
-        layout.addWidget(QLabel("생성된 요청문 미리보기"))
+        skill_label = QLabel("사용자 스킬")
+        layout.addWidget(skill_label)
+        self.codex_request_skill_list = QListWidget()
+        self.codex_request_skill_list.setSelectionMode(
+            QAbstractItemView.SelectionMode.NoSelection
+        )
+        self.codex_request_skill_list.setMinimumHeight(116)
+        self.codex_request_skill_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.codex_request_skill_list.itemChanged.connect(
+            self._schedule_codex_request_surface_previews
+        )
+        layout.addWidget(self.codex_request_skill_list)
+        self._refresh_codex_request_skill_choices()
+        return group
+
+    def _build_codex_request_preview_group(self) -> QWidget:
+        group = QWidget()
+        group.setObjectName("CodexCard")
+        group.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        group.setMinimumHeight(96)
+
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(6)
+
+        header = QLabel("생성된 요청문 미리보기")
+        header.setObjectName("CodexCardTitle")
+        layout.addWidget(header)
+
         self.codex_request_preview = QTextEdit()
         self.codex_request_preview.setReadOnly(True)
-        self.codex_request_preview.setMinimumHeight(130)
-        layout.addWidget(self.codex_request_preview)
-        self._update_codex_request_preview()
+        self.codex_request_preview.setMinimumHeight(48)
+        layout.addWidget(self.codex_request_preview, stretch=1)
 
+        preview_copy_btn = QToolButton()
+        preview_copy_btn.setText("복사하기")
+        preview_copy_btn.setProperty("variant", "primary")
+        preview_copy_btn.setFixedHeight(28)
+        preview_copy_btn.setFixedWidth(76)
+        preview_copy_btn.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        preview_copy_btn.clicked.connect(self._copy_codex_request_to_clipboard)
+        layout.addWidget(preview_copy_btn)
+
+        self._update_codex_request_preview()
         return group
 
 
@@ -8778,30 +10082,21 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         header.setObjectName("CodexCardTitle")
         layout.addWidget(header)
 
+        category_row = QHBoxLayout()
+        category_row.setSpacing(6)
+        category_row.addWidget(QLabel("카테고리"))
+        self.codex_template_category_combo = WheelSafeComboBox()
+        self.codex_template_category_combo.addItem("전체 카테고리", "")
+        for category in self._codex_template_category_names():
+            self.codex_template_category_combo.addItem(category, category)
+        self.codex_template_category_combo.currentIndexChanged.connect(
+            self._on_codex_template_category_changed
+        )
+        category_row.addWidget(self.codex_template_category_combo, stretch=1)
+        layout.addLayout(category_row)
+
         row = QHBoxLayout()
         self.codex_template_combo = WheelSafeComboBox()
-        self.codex_template_combo.addItem("페이지 추가", "add_page")
-        self.codex_template_combo.addItem("새 섹션 생성", "add_section")
-        self.codex_template_combo.addItem("새 섹션 그룹 생성", "add_section_group")
-        self.codex_template_combo.addItem("새 전자필기장 생성", "add_notebook")
-        self.codex_template_combo.addItem("계층 구조 조회", "list_hierarchy")
-        self.codex_template_combo.addItem("섹션 페이지 목록 읽기", "read_section_pages")
-        self.codex_template_combo.addItem("페이지 XML 읽기", "read_page_xml")
-        self.codex_template_combo.addItem("페이지 본문 추가", "append_page_body")
-        self.codex_template_combo.addItem("페이지 제목 변경", "rename_page")
-        self.codex_template_combo.addItem("전자필기장 열기", "open_notebook")
-        self.codex_template_combo.addItem("ID로 이동", "navigate_to_id")
-        self.codex_template_combo.addItem("페이지 검색", "find_pages")
-        self.codex_template_combo.addItem("링크 생성", "get_object_link")
-        self.codex_template_combo.addItem("웹 링크 생성", "get_web_link")
-        self.codex_template_combo.addItem("부모 ID 조회", "get_parent_id")
-        self.codex_template_combo.addItem("계층 동기화", "sync_hierarchy")
-        self.codex_template_combo.addItem("PDF 내보내기", "export_pdf")
-        self.codex_template_combo.addItem("MHTML 내보내기", "export_mhtml")
-        self.codex_template_combo.addItem("XPS 내보내기", "export_xps")
-        self.codex_template_combo.addItem("특수 위치 조회", "get_special_locations")
-        self.codex_template_combo.addItem("전자필기장 닫기", "close_notebook")
-        self.codex_template_combo.addItem("URL로 이동", "navigate_to_url")
         self.codex_template_combo.currentIndexChanged.connect(self._update_codex_template_preview)
         row.addWidget(self.codex_template_combo, stretch=1)
 
@@ -8815,6 +10110,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_template_preview.setReadOnly(True)
         self.codex_template_preview.setMinimumHeight(140)
         layout.addWidget(self.codex_template_preview)
+        self._refresh_codex_template_combo()
         self._update_codex_template_preview()
 
         return card
@@ -8823,15 +10119,15 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
     def _build_codex_skill_editor_group(self) -> QWidget:
         root = QWidget()
         root.setObjectName("CodexSkillEditorRoot")
-        root.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        root.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         main_layout = QVBoxLayout(root)
         main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
+        main_layout.setSpacing(8)
 
         list_panel = QWidget()
         list_panel.setObjectName("CodexCard")
         list_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        list_panel.setMinimumHeight(156)
+        list_panel.setMinimumHeight(260)
         list_layout = QVBoxLayout(list_panel)
         list_layout.setContentsMargins(8, 8, 8, 8)
         list_layout.setSpacing(4)
@@ -8843,6 +10139,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         list_header_row.addWidget(list_header)
         list_header_row.addStretch(1)
         for text, cb in [
+            ("주문표 복사", self._copy_codex_skill_order_index_to_clipboard),
             ("새로고침", self._refresh_codex_skill_list),
             ("폴더", self._open_codex_skills_folder),
         ]:
@@ -8860,6 +10157,13 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_skill_search_input.textChanged.connect(self._schedule_filter_codex_skill_list)
         search_row.addWidget(self.codex_skill_search_input, stretch=2)
 
+        self.codex_skill_category_filter_combo = WheelSafeComboBox()
+        self.codex_skill_category_filter_combo.setMinimumContentsLength(10)
+        self.codex_skill_category_filter_combo.currentIndexChanged.connect(
+            self._schedule_filter_codex_skill_list
+        )
+        search_row.addWidget(self.codex_skill_category_filter_combo, stretch=1)
+
         self.codex_skill_order_lookup_input = QLineEdit()
         self.codex_skill_order_lookup_input.setPlaceholderText("주문번호 바로가기")
         self.codex_skill_order_lookup_input.returnPressed.connect(self._select_codex_skill_by_order_input)
@@ -8867,37 +10171,27 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         list_layout.addLayout(search_row)
 
         self.codex_skill_list = QListWidget()
-        self.codex_skill_list.itemClicked.connect(self._open_selected_codex_skill_in_editor)
+        self.codex_skill_list.currentItemChanged.connect(
+            self._on_codex_skill_current_item_changed
+        )
         self.codex_skill_list.itemDoubleClicked.connect(self._open_selected_codex_skill_in_editor)
-        self.codex_skill_list.setMinimumHeight(96)
-        self.codex_skill_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.codex_skill_list.itemActivated.connect(self._open_selected_codex_skill_in_editor)
+        self.codex_skill_list.setMinimumHeight(220)
+        self.codex_skill_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.codex_skill_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.codex_skill_list.setToolTip("카테고리별로 정리된 스킬 목록입니다. 스킬을 클릭하면 바로 아래 편집 영역으로 불러옵니다.")
+        self.codex_skill_list.setToolTip(
+            "카테고리별로 정리된 스킬 목록입니다. 선택하면 내용을 불러오고, 더블클릭하면 편집 영역으로 이동합니다."
+        )
         list_layout.addWidget(self.codex_skill_list)
-
-        list_actions = QHBoxLayout()
-        list_actions.setSpacing(6)
-        for index, (text, cb) in enumerate(
-            [
-                ("주문표 복사", self._copy_codex_skill_order_index_to_clipboard),
-            ]
-        ):
-            btn = QToolButton()
-            btn.setText(text)
-            btn.setMinimumHeight(26)
-            btn.setMinimumWidth(0)
-            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            btn.clicked.connect(cb)
-            list_actions.addWidget(btn, stretch=1)
-        list_layout.addLayout(list_actions)
 
         editor_area = QWidget()
         self.codex_skill_editor_area = editor_area
         editor_area.setObjectName("CodexCard")
-        editor_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        editor_area.setMinimumHeight(0)
+        editor_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         editor_layout = QVBoxLayout(editor_area)
-        editor_layout.setContentsMargins(8, 8, 8, 8)
-        editor_layout.setSpacing(6)
+        editor_layout.setContentsMargins(6, 6, 6, 6)
+        editor_layout.setSpacing(4)
 
         header_layout = QHBoxLayout()
         header_title = QLabel("스킬 편집")
@@ -8906,24 +10200,9 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         header_layout.addStretch()
         editor_layout.addLayout(header_layout)
 
-        template_row = QHBoxLayout()
-        template_row.setSpacing(6)
-        self.codex_skill_template_combo = WheelSafeComboBox()
-        for key, template in self._codex_skill_templates().items():
-            self.codex_skill_template_combo.addItem(template.get("name", key), key)
-        template_row.addWidget(QLabel("양식"))
-        template_row.addWidget(self.codex_skill_template_combo, stretch=1)
-
-        apply_btn = QToolButton()
-        apply_btn.setText("적용")
-        apply_btn.setProperty("variant", "secondary")
-        apply_btn.clicked.connect(self._apply_codex_skill_template)
-        template_row.addWidget(apply_btn)
-        editor_layout.addLayout(template_row)
-
         form_layout = QGridLayout()
         form_layout.setHorizontalSpacing(6)
-        form_layout.setVerticalSpacing(6)
+        form_layout.setVerticalSpacing(4)
 
         def add_field(row: int, col: int, label: str, field: QLineEdit, placeholder: str = "", stretch: int = 1):
             lbl = QLabel(label)
@@ -8938,9 +10217,23 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_skill_order_input.setMaximumWidth(92)
         add_field(0, 0, "번호", self.codex_skill_order_input, "SK-001", 0)
 
+        category_label = QLabel("카테고리")
+        category_label.setObjectName("CodexFieldLabel")
+        self.codex_skill_category_combo = WheelSafeComboBox()
+        self.codex_skill_category_combo.setMinimumContentsLength(10)
+        for category in self._codex_skill_category_names():
+            self.codex_skill_category_combo.addItem(category, category)
+        form_layout.addWidget(category_label, 0, 2)
+        form_layout.addWidget(self.codex_skill_category_combo, 0, 3)
+
+        name_label = QLabel("이름")
+        name_label.setObjectName("CodexFieldLabel")
         self.codex_skill_name_input = QLineEdit()
         self.codex_skill_name_input.textChanged.connect(self._schedule_codex_skill_call_preview)
-        add_field(0, 2, "이름", self.codex_skill_name_input, "스킬명", 2)
+        self.codex_skill_name_input.setPlaceholderText("스킬명")
+        form_layout.addWidget(name_label, 0, 4)
+        form_layout.addWidget(self.codex_skill_name_input, 0, 5)
+        form_layout.setColumnStretch(5, 1)
 
         self.codex_skill_trigger_input = QLineEdit()
         self.codex_skill_trigger_input.textChanged.connect(self._schedule_codex_skill_call_preview)
@@ -8948,32 +10241,33 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         trigger_label.setObjectName("CodexFieldLabel")
         self.codex_skill_trigger_input.setPlaceholderText("이 스킬이 사용될 상황")
         form_layout.addWidget(trigger_label, 1, 0)
-        form_layout.addWidget(self.codex_skill_trigger_input, 1, 1, 1, 3)
+        form_layout.addWidget(self.codex_skill_trigger_input, 1, 1, 1, 5)
 
         editor_layout.addLayout(form_layout)
 
         body_panel = QWidget()
+        body_panel.setMinimumHeight(0)
         body_layout = QVBoxLayout(body_panel)
         body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(6)
+        body_layout.setSpacing(4)
         body_layout.addWidget(QLabel("스킬 내용"))
         self.codex_skill_body_editor = QTextEdit()
         self.codex_skill_body_editor.setPlaceholderText("사용자 요청에 적용할 처리 기준을 작성하세요.")
         self.codex_skill_body_editor.textChanged.connect(self._schedule_codex_skill_call_preview)
-        self.codex_skill_body_editor.setMinimumHeight(220)
+        self.codex_skill_body_editor.setMinimumHeight(260)
         self.codex_skill_body_editor.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
-        self.codex_skill_body_editor.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        body_layout.addWidget(self.codex_skill_body_editor, stretch=1)
+        self.codex_skill_body_editor.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        body_layout.addWidget(self.codex_skill_body_editor)
 
         preview_toggle = QToolButton()
         preview_toggle.setText("스킬 요청 미리보기 펼치기")
         preview_toggle.setCheckable(True)
-        preview_toggle.setMinimumHeight(28)
+        preview_toggle.setMinimumHeight(24)
         body_layout.addWidget(preview_toggle)
 
         self.codex_skill_call_preview = QTextEdit()
         self.codex_skill_call_preview.setReadOnly(True)
-        self.codex_skill_call_preview.setMinimumHeight(130)
+        self.codex_skill_call_preview.setMinimumHeight(160)
         self.codex_skill_call_preview.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
         self.codex_skill_call_preview.setVisible(False)
         body_layout.addWidget(self.codex_skill_call_preview)
@@ -8985,11 +10279,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             )
 
         preview_toggle.toggled.connect(toggle_preview)
-        editor_layout.addWidget(body_panel, stretch=1)
+        editor_layout.addWidget(body_panel)
 
-        actions = QGridLayout()
-        actions.setHorizontalSpacing(6)
-        actions.setVerticalSpacing(6)
+        actions = QHBoxLayout()
+        actions.setSpacing(4)
 
         save_btn = QToolButton()
         save_btn.setText("저장")
@@ -9033,31 +10326,52 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             add_more_action(text, cb)
         more_btn.setMenu(more_menu)
 
-        for index, btn in enumerate(
-            (save_btn, new_btn, load_btn, copy_prompt_btn, delete_btn, more_btn)
-        ):
-            btn.setMinimumHeight(30)
+        for btn in (save_btn, new_btn, load_btn, copy_prompt_btn, delete_btn, more_btn):
+            btn.setMinimumHeight(24)
             btn.setMinimumWidth(0)
             btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            actions.addWidget(btn, index // 3, index % 3)
+            actions.addWidget(btn)
         editor_layout.addLayout(actions)
+        main_layout.addWidget(list_panel)
+        main_layout.addWidget(editor_area)
 
-        splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.setChildrenCollapsible(False)
-        splitter.setHandleWidth(8)
-        splitter.addWidget(list_panel)
-        splitter.addWidget(editor_area)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([220, 620])
-        self.codex_skill_editor_splitter = splitter
-        main_layout.addWidget(splitter, stretch=1)
-
+        self._refresh_codex_skill_category_filter()
         self._refresh_codex_skill_list()
         self._new_codex_skill_draft()
         self._update_codex_skill_call_preview()
 
         return root
+
+
+    def _build_codex_skill_package_footer_panel(self) -> QWidget:
+        panel = QWidget()
+        panel.setObjectName("CodexStickyFooter")
+        layout = QGridLayout(panel)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setHorizontalSpacing(6)
+        layout.setVerticalSpacing(6)
+        for column in range(3):
+            layout.setColumnStretch(column, 1)
+
+        specs = [
+            ("새 패키지", self._new_codex_skill_package),
+            ("저장", self._save_codex_skill_package),
+            ("불러오기", self._load_selected_codex_skill_package),
+            ("삭제", self._delete_selected_codex_skill_package),
+            ("복사", self._copy_codex_skill_package_to_clipboard),
+            ("폴더", self._open_codex_skill_packages_folder),
+        ]
+        for index, (text, cb) in enumerate(specs):
+            btn = QToolButton()
+            btn.setText(text)
+            btn.setMinimumHeight(30)
+            btn.setMinimumWidth(0)
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            if text in ("저장", "복사"):
+                btn.setProperty("variant", "primary" if text == "복사" else "secondary")
+            btn.clicked.connect(cb)
+            layout.addWidget(btn, index // 3, index % 3)
+        return panel
 
 
     def _build_codex_internal_instructions_group(self) -> QWidget:
@@ -9151,12 +10465,20 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             row.addWidget(btn)
             layout.addLayout(row)
 
-        _copy_row(
-            "작업 위치",
-            "codex_copy_target_value",
-            "위치 복사",
-            self._copy_codex_current_target_to_clipboard,
-        )
+        target_value = QLabel("미지정")
+        target_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        target_value.setObjectName("CodexHeroMetaValue")
+        target_value.setWordWrap(True)
+        self.codex_copy_target_value = target_value
+
+        target_row = QHBoxLayout()
+        target_row.setSpacing(4)
+        target_label = QLabel("작업 위치")
+        target_label.setMinimumWidth(58)
+        target_row.addWidget(target_label)
+        target_row.addWidget(target_value, stretch=1)
+        layout.addLayout(target_row)
+
         _copy_row(
             "선택 스킬",
             "codex_copy_skill_value",
@@ -9188,11 +10510,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         tools_layout.setSpacing(6)
 
         tool_specs = [
-            ("📝 주문서 복사", self._copy_codex_work_order_to_clipboard, "primary"),
             ("🚀 스킬요청 복사", self._copy_codex_skill_call_prompt_to_clipboard, "secondary"),
             ("📦 자료묶음 복사", self._copy_codex_context_pack_to_clipboard, "secondary"),
-            ("📄 페이지목록 요청", self._copy_codex_page_reader_script_to_clipboard, ""),
-            ("🛠️ 위치조회 요청", self._copy_codex_onenote_inventory_script_to_clipboard, ""),
         ]
 
         for i, (text, cb, variant) in enumerate(tool_specs):
@@ -9206,6 +10525,59 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             tools_layout.addWidget(btn, i // 2, i % 2)
 
         layout.addLayout(tools_layout)
+
+        return card
+
+
+    def _build_codex_request_buffer_manager_group(self) -> QWidget:
+        card = QWidget()
+        card.setObjectName("CodexCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(8)
+
+        header = QLabel("🗂 작업요청 탭 관리")
+        header.setObjectName("CodexCardTitle")
+        layout.addWidget(header)
+
+        help_label = QLabel("프로젝트별 요청을 탭으로 나눠 관리합니다.")
+        help_label.setObjectName("CodexPageSubtitle")
+        help_label.setWordWrap(True)
+        layout.addWidget(help_label)
+
+        info_row = QHBoxLayout()
+        info_row.setSpacing(6)
+
+        info_label = QLabel("현재 탭")
+        info_label.setMinimumWidth(52)
+        info_row.addWidget(info_label)
+
+        self.codex_request_buffer_home_value = QLabel("프로젝트 1")
+        self.codex_request_buffer_home_value.setObjectName("CodexHeroMetaValue")
+        self.codex_request_buffer_home_value.setWordWrap(True)
+        info_row.addWidget(self.codex_request_buffer_home_value, stretch=1)
+
+        self.codex_request_buffer_count_value = QLabel("총 1개")
+        self.codex_request_buffer_count_value.setObjectName("CodexStatusPill")
+        self.codex_request_buffer_count_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.codex_request_buffer_count_value.setMinimumWidth(56)
+        self.codex_request_buffer_count_value.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        info_row.addWidget(self.codex_request_buffer_count_value)
+        layout.addLayout(info_row)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(6)
+
+        open_btn = QToolButton()
+        open_btn.setText("현재 탭 열기")
+        open_btn.clicked.connect(self._open_codex_request_page)
+        open_btn.setMinimumHeight(28)
+        open_btn.setMinimumWidth(0)
+        open_btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        actions.addWidget(open_btn)
+        layout.addLayout(actions)
 
         return card
 
@@ -9306,7 +10678,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
     def _set_codex_text_lines(self, widget: Optional[QTextEdit], lines: List[str]) -> None:
         if widget is None:
             return
-        widget.setPlainText("\n".join(lines or []))
+        self._set_plain_text_if_changed(widget, "\n".join(lines or []))
 
     def _codex_skill_records_from_files(self) -> List[Dict[str, str]]:
         skills_dir = self._codex_skills_dir()
@@ -9320,15 +10692,23 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             path = os.path.join(skills_dir, filename)
             order_no = ""
             name = filename[:-3]
+            category = ""
             trigger = ""
             try:
                 meta = self._codex_skill_metadata_from_file(path, name)
                 order_no = meta.get("order", "")
                 name = meta.get("name", name)
+                category = meta.get("category", "")
                 trigger = meta.get("trigger", "")
             except Exception:
                 pass
-            category = self._codex_skill_category_from_parts(order_no, name, filename, trigger)
+            category = self._codex_skill_resolve_category(
+                category,
+                order_no,
+                name,
+                filename,
+                trigger,
+            )
             rows.append(
                 {
                     "category": category,
@@ -9373,6 +10753,55 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
         return item
 
+    def _checkable_list_snapshot(
+        self, list_widget: Optional[QListWidget]
+    ) -> List[Tuple[str, str, bool, str]]:
+        rows: List[Tuple[str, str, bool, str]] = []
+        if list_widget is None:
+            return rows
+        for i in range(list_widget.count()):
+            item = list_widget.item(i)
+            rows.append(
+                (
+                    item.text(),
+                    str(item.data(Qt.ItemDataRole.UserRole) or item.text()).strip(),
+                    item.checkState() == Qt.CheckState.Checked,
+                    item.toolTip(),
+                )
+            )
+        return rows
+
+    def _sync_checkable_list_widget(
+        self,
+        list_widget: Optional[QListWidget],
+        item_specs: List[Dict[str, Any]],
+    ) -> bool:
+        if list_widget is None:
+            return False
+        desired_rows = [
+            (
+                str(spec.get("label") or ""),
+                str(spec.get("value") or spec.get("label") or "").strip(),
+                bool(spec.get("checked", False)),
+                str(spec.get("tooltip") or ""),
+            )
+            for spec in item_specs
+        ]
+        if self._checkable_list_snapshot(list_widget) == desired_rows:
+            return False
+
+        list_widget.blockSignals(True)
+        try:
+            list_widget.clear()
+            for label, value, checked, tooltip in desired_rows:
+                item = self._make_codex_checkable_item(label, value, checked)
+                if tooltip:
+                    item.setToolTip(tooltip)
+                list_widget.addItem(item)
+        finally:
+            list_widget.blockSignals(False)
+        return True
+
     def _codex_selected_package_user_skills(self) -> List[str]:
         return self._codex_checked_list_values(
             getattr(self, "codex_skill_package_user_skill_list", None)
@@ -9393,9 +10822,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                 str(value).strip() for value in checked_values if str(value).strip()
             )
 
-        skill_list.blockSignals(True)
+        item_specs: List[Dict[str, Any]] = []
         try:
-            skill_list.clear()
             seen: Set[str] = set()
             for skill in self._codex_skill_records_from_files():
                 order_no = str(skill.get("order") or "").strip()
@@ -9412,21 +10840,21 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                     filename[:-3] if filename.endswith(".md") else filename,
                 }
                 checked_aliases = {alias for alias in aliases if alias}
-                item = self._make_codex_checkable_item(
-                    label,
-                    value,
-                    bool(checked.intersection(checked_aliases)),
+                item_specs.append(
+                    {
+                        "label": label,
+                        "value": value,
+                        "checked": bool(checked.intersection(checked_aliases)),
+                        "tooltip": str(skill.get("path") or filename),
+                    }
                 )
-                skill_list.addItem(item)
                 seen.update(checked_aliases)
 
             for value in sorted(checked - seen):
-                item = self._make_codex_checkable_item(value, value, True)
-                skill_list.addItem(item)
+                item_specs.append({"label": value, "value": value, "checked": True})
         except Exception:
             pass
-        finally:
-            skill_list.blockSignals(False)
+        self._sync_checkable_list_widget(skill_list, item_specs)
 
     def _set_codex_package_user_skills(self, skills: List[str]) -> None:
         self._populate_codex_skill_package_user_skill_choices(
@@ -9465,6 +10893,167 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             getattr(self, "codex_skill_package_extra_skills_editor", None),
             extras,
         )
+
+    def _selected_codex_request_skill_packages(
+        self, list_widget: Optional[QListWidget] = None
+    ) -> List[str]:
+        return self._codex_checked_list_values(
+            list_widget or getattr(self, "codex_request_skill_package_list", None)
+        )
+
+    def _selected_codex_request_skills(
+        self, list_widget: Optional[QListWidget] = None
+    ) -> List[str]:
+        return self._codex_checked_list_values(
+            list_widget or getattr(self, "codex_request_skill_list", None)
+        )
+
+    def _populate_codex_request_skill_package_choices(
+        self,
+        list_widget: Optional[QListWidget] = None,
+        selected_values: Optional[List[str]] = None,
+        rows: Optional[List[Dict[str, str]]] = None,
+    ) -> None:
+        skill_package_list = list_widget or getattr(
+            self, "codex_request_skill_package_list", None
+        )
+        if skill_package_list is None:
+            return
+
+        selected = {
+            str(value).strip()
+            for value in (
+                selected_values
+                if selected_values is not None
+                else self._selected_codex_request_skill_packages(skill_package_list)
+            )
+            if str(value).strip()
+        }
+
+        package_rows = [
+            dict(row)
+            for row in (
+                rows if rows is not None else self._codex_skill_package_rows()
+            )
+        ]
+        self._sync_checkable_list_widget(
+            skill_package_list,
+            [
+                {
+                    "label": row.get("name", ""),
+                    "value": row.get("name", ""),
+                    "checked": row.get("name", "") in selected,
+                    "tooltip": row.get("path", ""),
+                }
+                for row in package_rows
+            ],
+        )
+
+    def _populate_codex_request_skill_choices(
+        self,
+        list_widget: Optional[QListWidget] = None,
+        selected_values: Optional[List[str]] = None,
+        records: Optional[List[Dict[str, str]]] = None,
+    ) -> None:
+        request_skill_list = list_widget or getattr(self, "codex_request_skill_list", None)
+        if request_skill_list is None:
+            return
+
+        selected = {
+            str(value).strip()
+            for value in (
+                selected_values
+                if selected_values is not None
+                else self._selected_codex_request_skills(request_skill_list)
+            )
+            if str(value).strip()
+        }
+
+        skill_records = list(
+            records
+            if records is not None
+            else (getattr(self, "_codex_skill_records", []) or [])
+        )
+        if not skill_records:
+            try:
+                skill_records = self._codex_skill_records_from_files()
+            except Exception:
+                skill_records = []
+
+        item_specs: List[Dict[str, Any]] = []
+        for skill in skill_records:
+            order_no = str(skill.get("order") or "").strip()
+            name = str(skill.get("name") or "").strip()
+            filename = str(skill.get("filename") or "").strip()
+            value = order_no or name
+            if not value:
+                continue
+            label = f"[{order_no}] {name}" if order_no else name
+            aliases = {
+                value,
+                order_no,
+                name,
+                filename[:-3] if filename.endswith(".md") else filename,
+            }
+            item_specs.append(
+                {
+                    "label": label,
+                    "value": value,
+                    "checked": bool(
+                        selected.intersection(alias for alias in aliases if alias)
+                    ),
+                    "tooltip": str(skill.get("path") or filename),
+                }
+            )
+        self._sync_checkable_list_widget(request_skill_list, item_specs)
+
+    def _refresh_codex_request_skill_choices(
+        self,
+        skill_packages: Optional[List[str]] = None,
+        skills: Optional[List[str]] = None,
+        package_rows: Optional[List[Dict[str, str]]] = None,
+        skill_records: Optional[List[Dict[str, str]]] = None,
+    ) -> None:
+        self._populate_codex_request_skill_package_choices(
+            selected_values=skill_packages,
+            rows=package_rows,
+        )
+        self._populate_codex_request_skill_choices(
+            selected_values=skills,
+            records=skill_records,
+        )
+
+    def _refresh_all_codex_request_skill_choices(self) -> None:
+        buffers = getattr(self, "_codex_request_buffers", []) or []
+        package_rows = self._codex_skill_package_rows()
+        skill_records = list(getattr(self, "_codex_skill_records", []) or [])
+        if not skill_records:
+            try:
+                skill_records = self._codex_skill_records_from_files()
+            except Exception:
+                skill_records = []
+        if not buffers:
+            self._refresh_codex_request_skill_choices(
+                package_rows=package_rows,
+                skill_records=skill_records,
+            )
+            return
+
+        for buffer in buffers:
+            self._populate_codex_request_skill_package_choices(
+                getattr(buffer, "request_skill_package_list", None),
+                self._selected_codex_request_skill_packages(
+                    getattr(buffer, "request_skill_package_list", None)
+                ),
+                rows=package_rows,
+            )
+            self._populate_codex_request_skill_choices(
+                getattr(buffer, "request_skill_list", None),
+                self._selected_codex_request_skills(
+                    getattr(buffer, "request_skill_list", None)
+                ),
+                records=skill_records,
+            )
 
     def _codex_skill_package_templates(self) -> Dict[str, Dict[str, Any]]:
         default_instructions = self._codex_skill_package_default_instructions()
@@ -9607,21 +11196,35 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
     def _set_codex_skill_package_editor(self, package: Dict[str, Any]) -> None:
         package = package or self._default_codex_skill_package()
         name_input = getattr(self, "codex_skill_package_name_input", None)
-        if name_input is not None:
-            name_input.setText(str(package.get("name") or "새 스킬 패키지"))
         desc_editor = getattr(self, "codex_skill_package_desc_editor", None)
-        if desc_editor is not None:
-            desc_editor.setPlainText(str(package.get("description") or ""))
-        self._set_codex_package_user_skills(
-            [str(item) for item in package.get("user_skills", [])]
-        )
-        self._set_codex_package_codex_skills(
-            [str(item) for item in package.get("codex_skills", [])]
-        )
-        self._set_codex_text_lines(
-            getattr(self, "codex_skill_package_instructions_editor", None),
-            [str(item) for item in package.get("instructions", [])],
-        )
+        user_skill_list = getattr(self, "codex_skill_package_user_skill_list", None)
+        codex_skill_list = getattr(self, "codex_skill_package_codex_skill_list", None)
+        extra_skills_editor = getattr(self, "codex_skill_package_extra_skills_editor", None)
+        instructions_editor = getattr(self, "codex_skill_package_instructions_editor", None)
+        with self._block_widget_signals(
+            name_input,
+            desc_editor,
+            user_skill_list,
+            codex_skill_list,
+            extra_skills_editor,
+            instructions_editor,
+        ):
+            self._set_line_edit_text_if_changed(
+                name_input, str(package.get("name") or "새 스킬 패키지")
+            )
+            self._set_plain_text_if_changed(
+                desc_editor, str(package.get("description") or "")
+            )
+            self._set_codex_package_user_skills(
+                [str(item) for item in package.get("user_skills", [])]
+            )
+            self._set_codex_package_codex_skills(
+                [str(item) for item in package.get("codex_skills", [])]
+            )
+            self._set_codex_text_lines(
+                instructions_editor,
+                [str(item) for item in package.get("instructions", [])],
+            )
         self._update_codex_skill_package_preview()
 
     def _codex_skill_package_prompt_text(
@@ -9678,6 +11281,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self._set_plain_text_if_changed(
             preview,
             self._codex_skill_package_prompt_text(),
+            preserve_scroll=True,
         )
 
     def _selected_codex_skill_package_path(self) -> str:
@@ -9688,6 +11292,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
     def _refresh_codex_skill_package_list(self, selected_name: str = "") -> None:
         package_list = getattr(self, "codex_skill_package_list", None)
         if package_list is None:
+            self._refresh_all_codex_request_skill_choices()
             return
         current_name = selected_name or ""
         try:
@@ -9699,25 +11304,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 
         package_list.blockSignals(True)
         package_list.clear()
-        packages_dir = self._codex_skill_packages_dir()
         try:
-            os.makedirs(packages_dir, exist_ok=True)
-            rows: List[Dict[str, str]] = []
-            for filename in sorted(os.listdir(packages_dir)):
-                if not filename.lower().endswith(".json"):
-                    continue
-                path = os.path.join(packages_dir, filename)
-                name = filename[:-5]
-                try:
-                    with open(path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    if isinstance(data, dict):
-                        name = str(data.get("name") or name)
-                except Exception:
-                    pass
-                rows.append({"name": name, "path": path})
-            rows.sort(key=lambda row: _name_sort_key(row.get("name", "")))
-            for row in rows:
+            for row in self._codex_skill_package_rows():
                 item = QListWidgetItem(row["name"])
                 item.setData(Qt.ItemDataRole.UserRole, row["path"])
                 package_list.addItem(item)
@@ -9725,6 +11313,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                     package_list.setCurrentItem(item)
         finally:
             package_list.blockSignals(False)
+        self._refresh_all_codex_request_skill_choices()
 
     def _new_codex_skill_package(self) -> None:
         self._set_codex_skill_package_editor(self._default_codex_skill_package())
@@ -9740,6 +11329,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         path = os.path.join(packages_dir, self._codex_skill_slug(name) + ".json")
         try:
             self._write_json_file_atomic(path, package)
+            self._invalidate_codex_skill_package_rows_cache()
             self._refresh_codex_skill_package_list(name)
             try:
                 self.connection_status_label.setText(f"스킬 패키지 저장 완료: {path}")
@@ -9749,7 +11339,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             QMessageBox.warning(self, "스킬 패키지 저장 실패", str(e))
 
     def _load_selected_codex_skill_package(
-        self, item: Optional[QListWidgetItem] = None
+        self,
+        item: Optional[QListWidgetItem] = None,
+        *,
+        show_message: bool = True,
     ) -> None:
         if item is not None and not isinstance(item, QListWidgetItem):
             item = None
@@ -9757,7 +11350,8 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             package_list = getattr(self, "codex_skill_package_list", None)
             item = package_list.currentItem() if package_list is not None else None
         if item is None:
-            QMessageBox.information(self, "안내", "먼저 스킬 패키지를 선택하세요.")
+            if show_message:
+                QMessageBox.information(self, "안내", "먼저 스킬 패키지를 선택하세요.")
             return
         path = item.data(Qt.ItemDataRole.UserRole)
         if not path:
@@ -9775,6 +11369,15 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         except Exception as e:
             QMessageBox.warning(self, "스킬 패키지 불러오기 실패", str(e))
 
+    def _on_codex_skill_package_current_item_changed(
+        self,
+        current: Optional[QListWidgetItem],
+        previous: Optional[QListWidgetItem] = None,
+    ) -> None:
+        if current is None or current is previous:
+            return
+        self._load_selected_codex_skill_package(current, show_message=False)
+
     def _delete_selected_codex_skill_package(self) -> None:
         path = self._selected_codex_skill_package_path()
         if not path:
@@ -9791,6 +11394,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             return
         try:
             os.remove(path)
+            self._invalidate_codex_skill_package_rows_cache()
             self._refresh_codex_skill_package_list()
             self._new_codex_skill_package()
             try:
@@ -9835,10 +11439,12 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         layout.addWidget(desc)
 
         self.codex_skill_package_list = QListWidget()
-        self.codex_skill_package_list.setMinimumHeight(72)
-        self.codex_skill_package_list.setMaximumHeight(120)
-        self.codex_skill_package_list.itemDoubleClicked.connect(
-            self._load_selected_codex_skill_package
+        self.codex_skill_package_list.setMinimumHeight(180)
+        self.codex_skill_package_list.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        self.codex_skill_package_list.currentItemChanged.connect(
+            self._on_codex_skill_package_current_item_changed
         )
         layout.addWidget(self.codex_skill_package_list)
 
@@ -9888,7 +11494,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_skill_package_user_skill_list.setSelectionMode(
             QAbstractItemView.SelectionMode.NoSelection
         )
-        self.codex_skill_package_user_skill_list.setMinimumHeight(110)
+        self.codex_skill_package_user_skill_list.setMinimumHeight(140)
         self.codex_skill_package_user_skill_list.itemChanged.connect(
             self._schedule_codex_skill_package_preview
         )
@@ -9899,7 +11505,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_skill_package_codex_skill_list.setSelectionMode(
             QAbstractItemView.SelectionMode.NoSelection
         )
-        self.codex_skill_package_codex_skill_list.setMinimumHeight(92)
+        self.codex_skill_package_codex_skill_list.setMinimumHeight(120)
         for name in self._codex_skill_package_default_codex_skills():
             self.codex_skill_package_codex_skill_list.addItem(
                 self._make_codex_checkable_item(name, name)
@@ -9936,40 +11542,16 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 
         self.codex_skill_package_preview = QTextEdit()
         self.codex_skill_package_preview.setReadOnly(True)
-        self.codex_skill_package_preview.setMinimumHeight(150)
+        self.codex_skill_package_preview.setMinimumHeight(220)
         self.codex_skill_package_preview.setPlaceholderText(
             "스킬 패키지 미리보기가 여기에 표시됩니다."
         )
         layout.addWidget(QLabel("패키지 호출문 미리보기"))
         layout.addWidget(self.codex_skill_package_preview)
 
-        actions = QGridLayout()
-        actions.setHorizontalSpacing(6)
-        actions.setVerticalSpacing(6)
-        specs = [
-            ("새 패키지", self._new_codex_skill_package),
-            ("저장", self._save_codex_skill_package),
-            ("불러오기", self._load_selected_codex_skill_package),
-            ("삭제", self._delete_selected_codex_skill_package),
-            ("복사", self._copy_codex_skill_package_to_clipboard),
-            ("폴더", self._open_codex_skill_packages_folder),
-        ]
-        for index, (text, cb) in enumerate(specs):
-            btn = QToolButton()
-            btn.setText(text)
-            btn.setMinimumHeight(30)
-            btn.setMinimumWidth(0)
-            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            if text in ("저장", "복사"):
-                btn.setProperty("variant", "primary" if text == "복사" else "secondary")
-            btn.clicked.connect(cb)
-            actions.addWidget(btn, index // 3, index % 3)
-        layout.addLayout(actions)
-
         self._refresh_codex_skill_package_list()
         if self.codex_skill_package_list.count() > 0:
             self.codex_skill_package_list.setCurrentRow(0)
-            self._load_selected_codex_skill_package()
         else:
             self._new_codex_skill_package()
         return card
@@ -9996,19 +11578,14 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         actions.setSpacing(6)
         copy_btn = QToolButton()
         copy_btn.setText("🚀 주문서 복사")
-        copy_btn.setProperty("variant", "primary")
+        copy_btn.setProperty("variant", "secondary")
         copy_btn.clicked.connect(self._copy_codex_work_order_to_clipboard)
 
-        save_btn = QToolButton()
-        save_btn.setText("💾 저장")
-        save_btn.clicked.connect(self._save_codex_work_order)
-
-        for btn in (copy_btn, save_btn):
+        for btn in (copy_btn,):
             btn.setMinimumWidth(0)
             btn.setMinimumHeight(28)
             btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        actions.addWidget(copy_btn, stretch=2)
-        actions.addWidget(save_btn, stretch=1)
+        actions.addWidget(copy_btn, stretch=1)
         layout.addLayout(actions)
 
         self._update_codex_work_order_preview()
@@ -10026,7 +11603,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         header_row = QHBoxLayout()
         header_row.setSpacing(6)
 
-        header = QLabel("주문서 기록")
+        header = QLabel("기록 보관함")
         header.setObjectName("CodexCardTitle")
         header_row.addWidget(header)
         header_row.addStretch(1)
@@ -10041,6 +11618,11 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         folder_btn.clicked.connect(self._open_codex_requests_folder)
         header_row.addWidget(folder_btn)
         layout.addLayout(header_row)
+
+        description = QLabel("저장된 주문서와 자료 묶음을 다시 확인하는 기록 영역")
+        description.setObjectName("CodexFieldLabel")
+        description.setWordWrap(True)
+        layout.addWidget(description)
 
         search_row = QHBoxLayout()
         search_row.setSpacing(6)
@@ -10057,7 +11639,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         self.codex_work_order_list.currentItemChanged.connect(lambda current, prev=None: self._on_codex_work_order_selected(current))
         layout.addWidget(self.codex_work_order_list)
 
-        preview_label = QLabel("선택 주문서 내용")
+        preview_label = QLabel("선택 기록 내용")
         preview_label.setObjectName("CodexFieldLabel")
         layout.addWidget(preview_label)
 
@@ -10112,9 +11694,9 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             "codex_status_summary_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 0),
             "codex_quick_tools_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 0),
             "codex_work_order_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 0),
-            "codex_request_group_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 1),
-            "codex_target_group_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 1),
-            "codex_work_order_history_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 2),
+            "codex_request_group_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, -1),
+            "codex_target_group_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, -1),
+            "codex_work_order_history_widget": ("codex_remocon_stacked_widget", "_codex_remocon_nav_buttons", 1, 0),
             "codex_skill_package_widget": ("codex_harness_stacked_widget", "_codex_harness_nav_buttons", 2, 0),
             "codex_context_pack_widget": ("codex_harness_stacked_widget", "_codex_harness_nav_buttons", 2, 0),
             "codex_skill_editor_widget": ("codex_harness_stacked_widget", "_codex_harness_nav_buttons", 2, 1),
@@ -10141,15 +11723,32 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             buttons = getattr(self, buttons_attr, [])
             for i, b in enumerate(buttons):
                 b.setChecked(i == idx)
+        elif attr_name in ("codex_request_group_widget", "codex_target_group_widget"):
+            request_index = self._current_codex_request_buffer_index()
+            if request_index < 0:
+                request_index = 0
+            self._switch_codex_top_page("remocon", request_index + 1)
 
-            try:
-                scroll_area = stacked.currentWidget()
-                content = scroll_area.widget()
-                if content:
-                    target_y = widget.mapTo(content, widget.rect().topLeft()).y()
-                    scroll_area.verticalScrollBar().setValue(max(0, target_y - 16))
-            except Exception:
-                pass
+        try:
+            scroll_area = stacked.currentWidget()
+            content = scroll_area.widget() if hasattr(scroll_area, "widget") else None
+            if content is None and attr_name in ("codex_request_group_widget", "codex_target_group_widget"):
+                current_buffer = self._current_codex_request_buffer()
+                scroll_area = (
+                    getattr(current_buffer, "request_scroll", None)
+                    if current_buffer is not None
+                    else None
+                )
+                content = (
+                    scroll_area.widget()
+                    if scroll_area is not None and hasattr(scroll_area, "widget")
+                    else None
+                )
+            if content and scroll_area is not None:
+                target_y = widget.mapTo(content, widget.rect().topLeft()).y()
+                scroll_area.verticalScrollBar().setValue(max(0, target_y - 16))
+        except Exception:
+            pass
 
     def _workspace_mode_from_tab_index(self, index: int) -> str:
         return "codex" if index in (1, 2) else "remocon"
@@ -10443,6 +12042,21 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                 border-color: #A6D854;
                 border-bottom: 2px solid #C1F56D;
             }
+            QToolButton#CodexTopNavActionButton {
+                background-color: #1E2023;
+                color: #C1F56D;
+                border: 1px solid #2F3338;
+                border-radius: 4px;
+                padding: 0px;
+                font-size: 10pt;
+                font-weight: 900;
+            }
+            QToolButton#CodexTopNavActionButton:hover {
+                background-color: #282A2D;
+            }
+            QToolButton#CodexTopNavActionButton:disabled {
+                color: #56604C;
+            }
             QToolButton#CodexSideNavButton {
                 background-color: transparent;
                 color: #C3C9B3;
@@ -10466,6 +12080,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             QStackedWidget#CodexStackedWidget,
             QWidget#CodexPageContent {
                 background-color: #111316;
+            }
+            QWidget#CodexStickyFooter {
+                background-color: #0C0E11;
+                border-top: 1px solid #2F3338;
             }
             QScrollArea#CodexPageScroll {
                 border: none;
@@ -10620,6 +12238,44 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         top_nav_scroll.setWidget(top_nav_content)
         top_layout.addWidget(top_nav_scroll, stretch=1)
 
+        if section != "harness":
+            top_nav_actions = QWidget()
+            top_nav_actions_layout = QHBoxLayout(top_nav_actions)
+            top_nav_actions_layout.setContentsMargins(0, 0, 0, 0)
+            top_nav_actions_layout.setSpacing(1)
+
+            self.codex_request_buffer_top_remove_btn = QToolButton()
+            self.codex_request_buffer_top_remove_btn.setObjectName(
+                "CodexTopNavActionButton"
+            )
+            self.codex_request_buffer_top_remove_btn.setText("-")
+            self.codex_request_buffer_top_remove_btn.setFixedSize(26, 26)
+            self.codex_request_buffer_top_remove_btn.setToolTip(
+                "현재 작업요청 버퍼 제거"
+            )
+            self.codex_request_buffer_top_remove_btn.clicked.connect(
+                self._remove_current_codex_request_buffer
+            )
+            top_nav_actions_layout.addWidget(
+                self.codex_request_buffer_top_remove_btn
+            )
+
+            self.codex_request_buffer_top_add_btn = QToolButton()
+            self.codex_request_buffer_top_add_btn.setObjectName(
+                "CodexTopNavActionButton"
+            )
+            self.codex_request_buffer_top_add_btn.setText("+")
+            self.codex_request_buffer_top_add_btn.setFixedSize(26, 26)
+            self.codex_request_buffer_top_add_btn.setToolTip(
+                "새 작업요청 버퍼 추가"
+            )
+            self.codex_request_buffer_top_add_btn.clicked.connect(
+                self._add_codex_request_buffer_from_home
+            )
+            top_nav_actions_layout.addWidget(self.codex_request_buffer_top_add_btn)
+
+            top_layout.addWidget(top_nav_actions, stretch=0)
+
         root_layout.addWidget(top_bar)
 
         stacked_widget = QStackedWidget()
@@ -10629,30 +12285,25 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             if section == "harness"
             else "codex_remocon_stacked_widget"
         )
+        nav_layout_attr = (
+            "codex_harness_top_nav_layout"
+            if section == "harness"
+            else "codex_remocon_top_nav_layout"
+        )
         buttons_attr = (
             "_codex_harness_nav_buttons"
             if section == "harness"
             else "_codex_remocon_nav_buttons"
         )
         setattr(self, stack_attr, stacked_widget)
+        setattr(self, nav_layout_attr, top_nav_layout)
         setattr(self, buttons_attr, [])
 
         def switch_page(idx: int, btn: QToolButton):
-            stacked_widget.setCurrentIndex(idx)
-            for b in getattr(self, buttons_attr, []):
-                b.setChecked(False)
-            btn.setChecked(True)
+            self._switch_codex_top_page(section, idx)
 
         def add_nav_item(text: str, index: int) -> QToolButton:
-            btn = QToolButton()
-            btn.setObjectName("CodexTopNavButton")
-            btn.setText(text)
-            btn.setCheckable(True)
-            btn.setMinimumHeight(26)
-            btn.setMinimumWidth(0)
-            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-            btn.clicked.connect(lambda checked, i=index, b=btn: switch_page(i, b))
+            btn = self._make_codex_top_nav_button(section, text, index)
             top_nav_layout.addWidget(btn, stretch=1)
             getattr(self, buttons_attr).append(btn)
             return btn
@@ -10718,7 +12369,13 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         pages = []
 
         if section == "harness":
-            page_package, package_layout = make_scroll_page(
+            page_package = QWidget()
+            page_package.setObjectName("CodexPageContent")
+            package_page_layout = QVBoxLayout(page_package)
+            package_page_layout.setContentsMargins(0, 0, 0, 0)
+            package_page_layout.setSpacing(0)
+
+            package_scroll, package_layout = make_scroll_page(
                 "SKILL PACKAGE",
                 "스킬 패키지",
                 "사용자 스킬과 코덱스 실행 자료를 하나의 요청 묶음으로 관리합니다.",
@@ -10726,16 +12383,19 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             self.codex_skill_package_widget = self._build_codex_skill_package_group()
             package_layout.addWidget(self.codex_skill_package_widget)
             package_layout.addStretch(1)
+            package_page_layout.addWidget(package_scroll, stretch=1)
+            package_page_layout.addWidget(
+                self._build_codex_skill_package_footer_panel(), stretch=0
+            )
             pages.append((page_package, "스킬 패키지", "스킬 패키지"))
 
             page_user_skills, user_skills_layout = make_scroll_page(
                 "USER SKILLS",
                 "사용자 스킬",
-                "글쓰기 형태와 에이전트 역할처럼 결과물의 형식과 역할을 관리합니다.",
-                show_header=False,
+                "스킬 목록과 편집 내용을 한 페이지에서 위아래로 확인합니다.",
             )
             self.codex_skill_editor_widget = self._build_codex_skill_editor_group()
-            user_skills_layout.addWidget(self.codex_skill_editor_widget, stretch=1)
+            user_skills_layout.addWidget(self.codex_skill_editor_widget)
             user_skills_layout.addStretch(1)
             pages.append((page_user_skills, "사용자 스킬", "사용자 스킬"))
 
@@ -10815,40 +12475,30 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
 
             self.codex_status_summary_widget = self._build_codex_status_group()
             dashboard_layout.addWidget(self.codex_status_summary_widget)
+            self.codex_request_buffer_manager_widget = (
+                self._build_codex_request_buffer_manager_group()
+            )
+            dashboard_layout.addWidget(self.codex_request_buffer_manager_widget)
             self.codex_quick_tools_widget = self._build_codex_quick_tools_group()
             dashboard_layout.addWidget(self.codex_quick_tools_widget)
             self.codex_work_order_widget = self._build_codex_work_order_group()
             dashboard_layout.addWidget(self.codex_work_order_widget)
-            dashboard_layout.addStretch(1)
-            pages.append((page_dashboard, "명령홈", "명령홈"))
 
-            page_request, request_layout = make_scroll_page(
-                "COMPOSITION",
-                "작업요청",
-                "위에서 작업 위치를 정하고 아래에서 지시 내용을 작성하세요.",
+            history_section_label = QLabel("기록")
+            history_section_label.setObjectName("CodexPageEyebrow")
+            dashboard_layout.addWidget(history_section_label)
+
+            history_section_desc = QLabel(
+                "저장된 주문서와 자료 묶음을 여기서 다시 확인합니다."
             )
-
-            self.codex_target_group_widget = self._build_codex_target_group()
-            self.codex_request_group_widget = self._build_codex_request_group()
-
-            request_layout.addWidget(self.codex_target_group_widget)
-            request_layout.addWidget(self.codex_request_group_widget)
-            request_layout.addStretch(1)
-            self._apply_codex_target_to_request()
-            self._update_codex_request_preview()
-            pages.append((page_request, "작업요청", "작업 요청"))
-
-            page_history, history_layout = make_scroll_page(
-                "HISTORY",
-                "기록",
-                "저장된 작업 주문서 기록을 검색하고 다시 불러옵니다.",
-                show_header=False,
-            )
+            history_section_desc.setObjectName("CodexPageSubtitle")
+            history_section_desc.setWordWrap(True)
+            dashboard_layout.addWidget(history_section_desc)
 
             self.codex_work_order_history_widget = self._build_codex_work_order_history_group()
-            history_layout.addWidget(self.codex_work_order_history_widget, stretch=1)
-            history_layout.addStretch(1)
-            pages.append((page_history, "기록", "작업 기록"))
+            dashboard_layout.addWidget(self.codex_work_order_history_widget)
+            dashboard_layout.addStretch(1)
+            pages.append((page_dashboard, "명령홈", "명령홈"))
 
         nav_buttons = []
         for index, (page, text, tooltip) in enumerate(pages):
@@ -10856,6 +12506,10 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             btn = add_nav_item(text, index)
             btn.setToolTip(tooltip)
             nav_buttons.append(btn)
+
+        if section != "harness" and nav_buttons:
+            self.codex_remocon_dashboard_button = nav_buttons[0]
+            self._initialize_codex_request_buffers()
 
         self.codex_splitter = None
         root_layout.addWidget(stacked_widget, stretch=1)
@@ -11692,6 +13346,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         splitter_states = self.settings.get("splitter_states")
         restored = False
         codex_restored = False
+        request_restored = False
         if isinstance(splitter_states, dict):
             try:
                 main_state_b64 = splitter_states.get("main")
@@ -11712,11 +13367,25 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
                     if not codex_state.isEmpty():
                         codex_restored = self.codex_splitter.restoreState(codex_state)
 
+                request_state_b64 = splitter_states.get("codex_request")
+                if (
+                    request_state_b64
+                    and getattr(self, "codex_request_splitter", None) is not None
+                ):
+                    request_state = QByteArray.fromBase64(
+                        request_state_b64.encode("ascii")
+                    )
+                    if not request_state.isEmpty():
+                        request_restored = self.codex_request_splitter.restoreState(
+                            request_state
+                        )
+
                 restored = True
             except Exception as e:
                 print(f"[WARN] 스플리터 상태 복원 실패: {e}")
                 restored = False
                 codex_restored = False
+                request_restored = False
 
         # 복원에 실패했거나 저장된 상태가 없으면 기본값으로 설정
         if not restored:
@@ -11724,6 +13393,11 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             self.main_splitter.setSizes([400, 560])
         if getattr(self, "codex_splitter", None) is not None and not codex_restored:
             self.codex_splitter.setSizes([208, 920])
+        if (
+            getattr(self, "codex_request_splitter", None) is not None
+            and not request_restored
+        ):
+            self.codex_request_splitter.setSizes([560, 240])
         # --- [END] 스플리터 상태 복원 로직 ---
 
         # 초기 상태 업데이트
@@ -11731,6 +13405,32 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
         QTimer.singleShot(0, self._sync_codex_target_from_current_fav_item)
 
     # ----------------- 14.1 창 닫기 이벤트 핸들러 (Geometry/Favorites 저장) -----------------
+    def _collect_splitter_states(self) -> Dict[str, str]:
+        splitter_states = {
+            "main": self.main_splitter.saveState().toBase64().data().decode("ascii"),
+            "left": self.left_splitter.saveState().toBase64().data().decode("ascii"),
+        }
+        if getattr(self, "codex_splitter", None) is not None:
+            splitter_states["codex"] = (
+                self.codex_splitter.saveState().toBase64().data().decode("ascii")
+            )
+        if getattr(self, "codex_request_splitter", None) is not None:
+            splitter_states["codex_request"] = (
+                self.codex_request_splitter.saveState()
+                .toBase64()
+                .data()
+                .decode("ascii")
+            )
+        return splitter_states
+
+    def _schedule_splitter_state_save(self, *_args) -> None:
+        try:
+            self.settings["splitter_states"] = self._collect_splitter_states()
+        except Exception as e:
+            print(f"[WARN] 스플리터 상태 예약 저장 실패: {e}")
+            return
+        self._save_settings_to_file()
+
     def _save_window_state(self):
         """창 지오메트리와 스플리터 상태를 self.settings에 업데이트하고 파일에 즉시 저장합니다."""
         # self.settings (메모리)를 직접 수정합니다. load_settings()를 호출하지 않습니다.
@@ -11745,21 +13445,7 @@ OneNote 조작 방식과 검증 기준은 코덱스 전용 지침에서 필요�
             }
 
         try:
-            splitter_states = {
-                "main": self.main_splitter.saveState()
-                .toBase64()
-                .data()
-                .decode("ascii"),
-                "left": self.left_splitter.saveState()
-                .toBase64()
-                .data()
-                .decode("ascii"),
-            }
-            if getattr(self, "codex_splitter", None) is not None:
-                splitter_states["codex"] = (
-                    self.codex_splitter.saveState().toBase64().data().decode("ascii")
-                )
-            self.settings["splitter_states"] = splitter_states
+            self.settings["splitter_states"] = self._collect_splitter_states()
         except Exception as e:
             print(f"[WARN] 스플리터 상태 저장 실패: {e}")
 

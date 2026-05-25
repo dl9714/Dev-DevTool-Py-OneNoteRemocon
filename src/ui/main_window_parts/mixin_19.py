@@ -110,19 +110,19 @@ class MainWindowMixin19:
         _copy_row(
             "작업 위치",
             "codex_copy_target_value",
-            "위치 복사",
+            "위치",
             self._copy_codex_current_target_to_clipboard,
         )
         _copy_row(
             "선택 스킬",
             "codex_copy_skill_value",
-            "스킬 복사",
+            "스킬",
             self._copy_codex_current_skill_to_clipboard,
         )
         _copy_row(
             "현재 요청",
             "codex_copy_request_value",
-            "요청 복사",
+            "요청",
             self._copy_codex_current_request_to_clipboard,
         )
 
@@ -144,11 +144,11 @@ class MainWindowMixin19:
         tools_layout.setSpacing(6)
 
         tool_specs = [
-            ("📝 주문서 복사", self._copy_codex_work_order_to_clipboard, "primary"),
-            ("🚀 스킬요청 복사", self._copy_codex_skill_call_prompt_to_clipboard, "secondary"),
-            ("📦 자료묶음 복사", self._copy_codex_context_pack_to_clipboard, "secondary"),
-            ("📄 페이지목록 요청", self._copy_codex_page_reader_script_to_clipboard, ""),
-            ("🛠️ 위치조회 요청", self._copy_codex_onenote_inventory_script_to_clipboard, ""),
+            ("주문서", self._copy_codex_work_order_to_clipboard, "primary"),
+            ("스킬요청", self._copy_codex_skill_call_prompt_to_clipboard, "secondary"),
+            ("자료묶음", self._copy_codex_context_pack_to_clipboard, "secondary"),
+            ("페이지", self._copy_codex_page_reader_script_to_clipboard, ""),
+            ("위치요청", self._copy_codex_onenote_inventory_script_to_clipboard, ""),
         ]
 
         for i, (text, cb, variant) in enumerate(tool_specs):

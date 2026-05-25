@@ -18,10 +18,19 @@ class MainWindowMixin38:
         """
         if not isinstance(nodes, list):
             return nodes if isinstance(nodes, list) else (nodes or [])
-        try:
-            copied = copy.deepcopy(nodes)
-        except Exception:
-            copied = list(nodes)
+        def _copy_json_like(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {k: _copy_json_like(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [_copy_json_like(v) for v in value]
+            if value is None or isinstance(value, (str, int, float, bool)):
+                return value
+            try:
+                return copy.deepcopy(value)
+            except Exception:
+                return value
+
+        copied = _copy_json_like(nodes)
 
         def _disp_name(n: Any) -> str:
             if not isinstance(n, dict):

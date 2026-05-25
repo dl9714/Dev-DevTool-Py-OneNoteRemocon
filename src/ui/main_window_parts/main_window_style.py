@@ -132,10 +132,11 @@ def main_window_stylesheet(
             QTabBar::tab {{
                 background-color: {COLOR_SECONDARY_BUTTON};
                 color: {COLOR_PRIMARY_TEXT};
-                padding: 7px 14px;
+                padding: 6px 8px;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
                 margin-right: 2px;
+                font-size: 9pt;
             }}
             QTabBar::tab:selected {{
                 background-color: {COLOR_ACCENT};

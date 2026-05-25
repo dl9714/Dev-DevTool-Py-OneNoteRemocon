@@ -303,12 +303,27 @@ _DEBUG_HOTPATHS_FLAG_CACHE = {
 }
 
 
+def _cached_settings_bool(settings_path: str, file_sig: Optional[tuple], key: str, default: bool = False) -> bool:
+    cache_entry = _SETTINGS_OBJECT_CACHE.get(settings_path)
+    if file_sig is not None and cache_entry and cache_entry.get("sig") == file_sig:
+        data = cache_entry.get("data")
+        if isinstance(data, dict):
+            return bool(data.get(key, default))
+    return bool(load_settings(cache_object=True).get(key, default))
+
+
 def _debug_hotpaths_enabled() -> bool:
     now = time.monotonic()
     if now < float(_DEBUG_HOTPATHS_FLAG_CACHE.get("expires_at") or 0.0):
         return bool(_DEBUG_HOTPATHS_FLAG_CACHE.get("value"))
     try:
-        value = bool(load_settings(cache_object=True).get("debug_hotpaths", False))
+        settings_path = _get_settings_file_path()
+        value = _cached_settings_bool(
+            settings_path,
+            _get_file_signature(settings_path),
+            "debug_hotpaths",
+            False,
+        )
     except Exception:
         value = False
     _DEBUG_HOTPATHS_FLAG_CACHE["value"] = value
@@ -325,7 +340,14 @@ def save_settings(data: Dict[str, Any]) -> bool:
         # ✅ 저장 직전에 항상 Default/종합 구조 강제 보정
         _ensure_default_and_aggregate_inplace(payload)
         changed = _write_json(settings_path, payload)
-        _update_settings_object_cache(settings_path, payload)
+        file_sig = _get_file_signature(settings_path)
+        cache_entry = _SETTINGS_OBJECT_CACHE.get(settings_path)
+        if changed or not cache_entry or cache_entry.get("sig") != file_sig:
+            _update_settings_object_cache(
+                settings_path,
+                payload,
+                file_sig=file_sig,
+            )
         return changed
     except Exception as e:
         print(f"[ERROR] 설정 파일 저장 실패: {e}")

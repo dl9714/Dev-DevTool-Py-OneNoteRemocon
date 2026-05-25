@@ -9,6 +9,37 @@ from src.ui.main_window_parts._context import (
 _bind_context(globals())
 
 
+_PROCESS_IMAGE_PATH_API = None
+
+
+def _get_process_image_path_api():
+    global _PROCESS_IMAGE_PATH_API
+    if _PROCESS_IMAGE_PATH_API is not None:
+        return _PROCESS_IMAGE_PATH_API
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    OpenProcess = kernel32.OpenProcess
+    OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    OpenProcess.restype = wintypes.HANDLE
+
+    QueryFullProcessImageNameW = kernel32.QueryFullProcessImageNameW
+    QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    QueryFullProcessImageNameW.restype = wintypes.BOOL
+
+    CloseHandle = kernel32.CloseHandle
+    CloseHandle.argtypes = [wintypes.HANDLE]
+    CloseHandle.restype = wintypes.BOOL
+
+    _PROCESS_IMAGE_PATH_API = (OpenProcess, QueryFullProcessImageNameW, CloseHandle)
+    return _PROCESS_IMAGE_PATH_API
+
+
 
 def enum_windows_fast(filter_title_substr=None):
     if IS_MACOS:
@@ -80,25 +111,7 @@ def get_process_image_path(pid: int) -> Optional[str]:
 
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
-    # 64비트 안전: use_last_error로 WinAPI 에러 사용 가능
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
-    OpenProcess = kernel32.OpenProcess
-    OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    OpenProcess.restype = wintypes.HANDLE
-
-    QueryFullProcessImageNameW = kernel32.QueryFullProcessImageNameW
-    QueryFullProcessImageNameW.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        wintypes.LPWSTR,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    QueryFullProcessImageNameW.restype = wintypes.BOOL
-
-    CloseHandle = kernel32.CloseHandle
-    CloseHandle.argtypes = [wintypes.HANDLE]
-    CloseHandle.restype = wintypes.BOOL
+    OpenProcess, QueryFullProcessImageNameW, CloseHandle = _get_process_image_path_api()
 
     hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not hProcess:

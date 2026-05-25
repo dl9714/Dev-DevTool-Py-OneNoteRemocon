@@ -136,6 +136,71 @@ class MainWindowMixin37:
         except Exception as e:
             QMessageBox.critical(self, "공용 설정 JSON 연결 실패", str(e))
 
+    def _connect_existing_shared_settings_json(
+        self,
+        file_path: str,
+        *,
+        notify: bool = True,
+    ) -> bool:
+        """기존 설정 JSON을 덮어쓰지 않고 공용 설정 파일로 연결합니다."""
+        file_path = _expand_external_settings_path(file_path)
+        if not file_path:
+            if notify:
+                QMessageBox.warning(self, "설정 JSON 선택 실패", "설정 JSON 경로가 비어 있습니다.")
+            return False
+        if not os.path.exists(file_path):
+            if notify:
+                QMessageBox.warning(
+                    self,
+                    "설정 JSON 없음",
+                    f"선택한 설정 JSON 파일이 없습니다.\n\n{file_path}",
+                )
+            return False
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if not isinstance(loaded, dict):
+                raise ValueError("설정 JSON 최상위 값이 객체가 아닙니다.")
+
+            self._save_window_state()
+            self._flush_pending_buffer_structure_save()
+            self._save_favorites()
+            self._save_settings_to_file(immediate=True)
+
+            _set_external_settings_file_path(file_path)
+            _SETTINGS_OBJECT_CACHE.clear()
+            _JSON_TEXT_CACHE.clear()
+            self._reload_settings_after_path_change()
+            if notify:
+                QMessageBox.information(
+                    self,
+                    "공용 설정 JSON 연결 완료",
+                    (
+                        "기존 JSON을 공용 설정으로 연결했습니다.\n\n"
+                        f"경로: {file_path}"
+                    ),
+                )
+            return True
+        except Exception as e:
+            if notify:
+                QMessageBox.critical(self, "공용 설정 JSON 연결 실패", str(e))
+            return False
+
+    def _choose_existing_shared_settings_json(self) -> bool:
+        """이미 있는 설정 JSON을 선택해 공용 설정으로 연결합니다."""
+        current_path = _get_settings_file_path()
+        default_dir = os.path.dirname(current_path) if current_path else os.getcwd()
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "기존 설정 JSON 선택",
+            default_dir,
+            "JSON Files (*.json);;All Files (*)",
+        )
+        if not file_path:
+            return False
+        return self._connect_existing_shared_settings_json(file_path)
+
     def _show_settings_json_path(self):
         QMessageBox.information(
             self,
@@ -252,8 +317,16 @@ class MainWindowMixin37:
             "name": item.text(0),
         }
         if node_type in ("section", "notebook"):
-            node["target"] = payload.get("target", {})
-        if node_type == "notebook" and bool(payload.get("is_open")):
+            target = dict(payload.get("target", {}) or {})
+            if getattr(self, "active_buffer_id", None) != AGG_BUFFER_ID:
+                target.pop("is_open", None)
+                target.pop("open", None)
+            node["target"] = target
+        if (
+            node_type == "notebook"
+            and getattr(self, "active_buffer_id", None) == AGG_BUFFER_ID
+            and bool(payload.get("is_open") or item.data(0, ROLE_OPEN_NOTEBOOK))
+        ):
             node["is_open"] = True
         children = []
         for i in range(item.childCount()):
@@ -268,18 +341,25 @@ class MainWindowMixin37:
         item = QTreeWidgetItem(parent)
         node_type = node.get("type", "group")
         raw_name = str(node.get("name", "이름 없음") or "이름 없음")
-        name = (
-            _strip_stale_favorite_prefix(raw_name)
-            if node_type in ("section", "notebook")
-            else raw_name
-        )
+        if node_type in ("section", "notebook"):
+            name = (
+                _stale_favorite_display_name(raw_name)
+                if _is_stale_favorite_name(raw_name)
+                else _strip_stale_favorite_prefix(raw_name)
+            )
+        else:
+            name = raw_name
         item.setText(0, name)
         item.setData(0, ROLE_TYPE, node_type)
         payload = {"id": node.get("id") or str(uuid.uuid4())}
         if node_type in ("section", "notebook"):
-            target = node.get("target", {})
+            target = dict(node.get("target", {}) or {})
+            allow_open_notebook_marker = getattr(self, "active_buffer_id", None) == AGG_BUFFER_ID
+            if not allow_open_notebook_marker:
+                target.pop("is_open", None)
+                target.pop("open", None)
             payload["target"] = target
-            is_open_notebook = node_type == "notebook" and bool(
+            is_open_notebook = allow_open_notebook_marker and node_type == "notebook" and bool(
                 node.get("is_open")
                 or node.get("open")
                 or (target or {}).get("is_open")
@@ -288,6 +368,8 @@ class MainWindowMixin37:
                 item.setData(0, ROLE_OPEN_NOTEBOOK, True)
                 payload["is_open"] = True
                 item.setToolTip(0, "현재 OneNote에 열려 있는 전자필기장")
+            # The green open marker is drawn by TreeNameEditDelegate; keep the
+            # normal file icon here so the marker is not rendered twice.
             icon = getattr(self, "_icon_file", None)
             if icon is not None:
                 item.setIcon(0, icon)

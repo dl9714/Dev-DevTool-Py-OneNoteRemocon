@@ -162,7 +162,8 @@ class MainWindowMixin03:
                 toggle.blockSignals(True)
                 toggle.setChecked(enabled)
                 toggle.blockSignals(False)
-            toggle.setText("OneNote 조회 ON" if enabled else "OneNote 조회 OFF")
+            toggle.setText("조회 ON" if enabled else "조회 OFF")
+            toggle.setToolTip("저장된 위치 목록을 드롭다운에 표시합니다.")
 
         for widget in (*lookup_widgets, refresh_btn):
             if widget is not None:
@@ -323,6 +324,218 @@ class MainWindowMixin03:
         profile = combo.currentData() if combo is not None else None
         if isinstance(profile, dict):
             self._apply_codex_location_profile(profile)
+
+    def _codex_request_location_targets(self) -> List[Dict[str, str]]:
+        targets = getattr(self, "_codex_location_lookup_targets", None)
+        if not isinstance(targets, list) or not targets:
+            targets = self._load_codex_location_lookup_cache()
+            self._codex_location_lookup_targets = targets
+        return targets if isinstance(targets, list) else []
+
+    def _codex_request_location_selected_notebook(self) -> str:
+        combo = getattr(self, "codex_request_notebook_combo", None)
+        if combo is None:
+            return ""
+        return str(combo.currentData() or "").strip()
+
+    def _codex_request_location_selected_group(self) -> str:
+        combo = getattr(self, "codex_request_group_combo", None)
+        if combo is None:
+            return ""
+        data = combo.currentData()
+        if isinstance(data, dict):
+            return str(data.get("section_group", "") or "").strip()
+        return ""
+
+    def _populate_codex_request_location_combos(self, selected_path: str = "") -> None:
+        notebook_combo = getattr(self, "codex_request_notebook_combo", None)
+        if notebook_combo is None:
+            return
+
+        targets = self._codex_request_location_targets()
+        if not targets:
+            notebook_combo.blockSignals(True)
+            notebook_combo.clear()
+            notebook_combo.addItem("대상 없음", "")
+            notebook_combo.setCurrentIndex(0)
+            notebook_combo.blockSignals(False)
+            self._populate_codex_request_group_combo()
+            return
+
+        if not selected_path:
+            try:
+                selected_path = self._codex_target_from_fields().get("path", "")
+            except Exception:
+                selected_path = ""
+
+        selected_profile = None
+        if selected_path:
+            selected_profile = next(
+                (
+                    profile
+                    for profile in targets
+                    if isinstance(profile, dict) and profile.get("path") == selected_path
+                ),
+                None,
+            )
+        if selected_profile is None:
+            selected_profile = next(
+                (
+                    profile
+                    for profile in targets
+                    if isinstance(profile, dict) and profile.get("kind") == "section"
+                ),
+                None,
+            )
+        if selected_profile is None:
+            selected_profile = next(
+                (profile for profile in targets if isinstance(profile, dict)),
+                None,
+            )
+
+        notebooks: List[str] = []
+        seen: Set[str] = set()
+        for profile in targets:
+            if not isinstance(profile, dict):
+                continue
+            notebook = str(profile.get("notebook", "") or "").strip()
+            if notebook and notebook not in seen:
+                notebooks.append(notebook)
+                seen.add(notebook)
+
+        selected_notebook = (selected_profile or {}).get("notebook", "")
+        notebook_combo.blockSignals(True)
+        notebook_combo.clear()
+        for notebook in notebooks:
+            notebook_combo.addItem(notebook, notebook)
+        selected_idx = notebook_combo.findData(selected_notebook)
+        if selected_idx < 0 and notebook_combo.count():
+            selected_idx = 0
+        notebook_combo.setCurrentIndex(selected_idx)
+        notebook_combo.blockSignals(False)
+
+        self._populate_codex_request_group_combo(
+            (selected_profile or {}).get("section_group", ""),
+            (selected_profile or {}).get("section", ""),
+        )
+
+    def _populate_codex_request_group_combo(
+        self, selected_group: str = "", selected_section: str = ""
+    ) -> None:
+        combo = getattr(self, "codex_request_group_combo", None)
+        if combo is None:
+            return
+
+        targets = self._codex_request_location_targets()
+        notebook = self._codex_request_location_selected_notebook()
+        seen: Set[str] = set()
+        groups: List[Dict[str, str]] = []
+        for profile in targets:
+            if not isinstance(profile, dict):
+                continue
+            if notebook and profile.get("notebook") != notebook:
+                continue
+            group_name = str(profile.get("section_group", "") or "").strip()
+            if not group_name or group_name in seen:
+                continue
+            if profile.get("kind") == "section_group":
+                group_profile = dict(profile)
+            else:
+                group_profile = {
+                    "kind": "section_group",
+                    "name": group_name,
+                    "path": " > ".join(
+                        part for part in [profile.get("notebook", ""), group_name] if part
+                    ),
+                    "notebook": profile.get("notebook", ""),
+                    "section_group": group_name,
+                    "section": "",
+                    "section_group_id": profile.get("section_group_id", ""),
+                    "section_id": "",
+                }
+            groups.append(group_profile)
+            seen.add(group_name)
+
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(
+            "섹션 그룹 없음",
+            {
+                "kind": "section_group",
+                "name": "섹션 그룹 없음",
+                "path": notebook,
+                "notebook": notebook,
+                "section_group": "",
+                "section": "",
+                "section_group_id": "",
+                "section_id": "",
+            },
+        )
+        selected_idx = 0
+        for idx, profile in enumerate(groups, start=1):
+            label = profile.get("section_group", "") or profile.get("path", "")
+            combo.addItem(label, profile)
+            if selected_group and profile.get("section_group") == selected_group:
+                selected_idx = idx
+        combo.setCurrentIndex(selected_idx)
+        combo.blockSignals(False)
+        self._populate_codex_request_section_combo(selected_section)
+
+    def _populate_codex_request_section_combo(self, selected_section: str = "") -> None:
+        combo = getattr(self, "codex_request_section_combo", None)
+        if combo is None:
+            return
+
+        targets = self._codex_request_location_targets()
+        notebook = self._codex_request_location_selected_notebook()
+        group_name = self._codex_request_location_selected_group()
+        sections = [
+            profile
+            for profile in targets
+            if isinstance(profile, dict)
+            and profile.get("kind") == "section"
+            and (not notebook or profile.get("notebook") == notebook)
+            and profile.get("section_group", "") == group_name
+        ]
+
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("섹션 선택", None)
+        selected_idx = 0
+        for idx, profile in enumerate(sections, start=1):
+            label = profile.get("section", "") or profile.get("path", "")
+            combo.addItem(label, profile)
+            if selected_section and profile.get("section") == selected_section:
+                selected_idx = idx
+        combo.setCurrentIndex(selected_idx)
+        combo.blockSignals(False)
+
+    def _apply_codex_request_location_profile(self, profile: Dict[str, str]) -> None:
+        if not isinstance(profile, dict):
+            return
+        self._apply_codex_location_profile(profile)
+
+    def _on_codex_request_location_notebook_selected(self) -> None:
+        self._populate_codex_request_group_combo()
+        profile = self._codex_location_first_profile(
+            kind="notebook",
+            notebook=self._codex_request_location_selected_notebook(),
+        )
+        if profile is not None:
+            self._apply_codex_request_location_profile(profile)
+
+    def _on_codex_request_location_group_selected(self) -> None:
+        self._populate_codex_request_section_combo()
+        combo = getattr(self, "codex_request_group_combo", None)
+        profile = combo.currentData() if combo is not None else None
+        if isinstance(profile, dict):
+            self._apply_codex_request_location_profile(profile)
+
+    def _on_codex_request_location_section_selected(self) -> None:
+        combo = getattr(self, "codex_request_section_combo", None)
+        profile = combo.currentData() if combo is not None else None
+        if isinstance(profile, dict):
+            self._apply_codex_request_location_profile(profile)
 
     def _codex_target_profile_json_text(self) -> str:
         return json.dumps(

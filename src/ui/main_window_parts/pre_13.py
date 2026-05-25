@@ -228,9 +228,14 @@ def ensure_windows_onenote_ready_for_tree_lookup(win) -> bool:
 
 
 # ----------------- 12. 저장된 정보로 재연결 -----------------
-def load_connection_info_and_reconnect(*, save_on_success: bool = True):
+def load_connection_info_and_reconnect(
+    *,
+    save_on_success: bool = True,
+    settings: Optional[Dict[str, Any]] = None,
+):
     ensure_pywinauto()
-    settings = load_settings()
+    if not isinstance(settings, dict):
+        settings = load_settings()
     sig = settings.get("connection_signature")
     if not sig:
         return None, "연결되지 않음"
@@ -296,7 +301,10 @@ class ReconnectWorker(QThread):
 
             settings = load_settings()
             previous_sig = settings.get("connection_signature")
-            win, status = load_connection_info_and_reconnect(save_on_success=False)
+            win, status = load_connection_info_and_reconnect(
+                save_on_success=False,
+                settings=settings,
+            )
             if win:
                 next_sig = _build_connection_signature_for_save(
                     win,

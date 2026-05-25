@@ -273,6 +273,31 @@ class MainWindowMixin17:
         form.addWidget(QLabel("제목"), 3, 0)
         form.addWidget(self.codex_request_title_input, 3, 1)
 
+        self.codex_request_notebook_combo = WheelSafeComboBox()
+        self._configure_codex_lookup_combo(self.codex_request_notebook_combo)
+        self.codex_request_notebook_combo.currentIndexChanged.connect(
+            self._on_codex_request_location_notebook_selected
+        )
+        form.addWidget(QLabel("필기장"), 4, 0)
+        form.addWidget(self.codex_request_notebook_combo, 4, 1)
+
+        self.codex_request_group_combo = WheelSafeComboBox()
+        self._configure_codex_lookup_combo(self.codex_request_group_combo)
+        self.codex_request_group_combo.currentIndexChanged.connect(
+            self._on_codex_request_location_group_selected
+        )
+        form.addWidget(QLabel("섹션그룹"), 5, 0)
+        form.addWidget(self.codex_request_group_combo, 5, 1)
+
+        self.codex_request_section_combo = WheelSafeComboBox()
+        self._configure_codex_lookup_combo(self.codex_request_section_combo)
+        self.codex_request_section_combo.currentIndexChanged.connect(
+            self._on_codex_request_location_section_selected
+        )
+        form.addWidget(QLabel("섹션"), 6, 0)
+        form.addWidget(self.codex_request_section_combo, 6, 1)
+        self._populate_codex_request_location_combos()
+
         layout.addLayout(form)
 
         self.codex_request_body_editor = QTextEdit()
@@ -285,7 +310,7 @@ class MainWindowMixin17:
         actions.setSpacing(8)
 
         copy_btn = QToolButton()
-        copy_btn.setText("🚀 작업요청 복사")
+        copy_btn.setText("요청 복사")
         copy_btn.setProperty("variant", "primary")
         copy_btn.setMinimumHeight(38)
         copy_btn.setMinimumWidth(0)
@@ -293,13 +318,13 @@ class MainWindowMixin17:
         copy_btn.clicked.connect(self._copy_codex_request_to_clipboard)
 
         draft_btn = QToolButton()
-        draft_btn.setText("💾 초안")
+        draft_btn.setText("초안")
         draft_btn.setMinimumHeight(38)
         draft_btn.setFixedWidth(66)
         draft_btn.clicked.connect(self._save_codex_request_draft)
 
         load_btn = QToolButton()
-        load_btn.setText("📂 불러오기")
+        load_btn.setText("불러오기")
         load_btn.setMinimumHeight(38)
         load_btn.setFixedWidth(86)
         load_btn.clicked.connect(self._load_codex_request_draft)
@@ -313,15 +338,15 @@ class MainWindowMixin17:
         tool_grid.setHorizontalSpacing(6)
         tool_grid.setVerticalSpacing(6)
         tool_specs = [
-            ("📎 붙인내용 추가", self._append_clipboard_to_codex_request_body),
-            ("♻️ 붙인내용 교체", self._replace_codex_request_body_from_clipboard),
-            ("✔️ 실행순서 복사", self._copy_codex_execution_checklist_to_clipboard),
-            ("🧩 짧은요청 복사", self._copy_codex_compact_prompt_to_clipboard),
-            ("🛡️ 검토요청 복사", self._copy_codex_review_prompt_to_clipboard),
-            ("🪜 단계정리 복사", self._copy_codex_task_breakdown_prompt_to_clipboard),
-            ("📣 보고양식 복사", self._copy_codex_completion_report_template_to_clipboard),
-            ("🎯 맞는스킬 선택", self._select_recommended_codex_skill),
-            ("🧠 스킬로 만들기", self._new_codex_skill_from_current_request),
+            ("붙여넣기", self._append_clipboard_to_codex_request_body),
+            ("내용 교체", self._replace_codex_request_body_from_clipboard),
+            ("순서 복사", self._copy_codex_execution_checklist_to_clipboard),
+            ("짧은 요청", self._copy_codex_compact_prompt_to_clipboard),
+            ("검토 요청", self._copy_codex_review_prompt_to_clipboard),
+            ("단계 정리", self._copy_codex_task_breakdown_prompt_to_clipboard),
+            ("보고 양식", self._copy_codex_completion_report_template_to_clipboard),
+            ("스킬 선택", self._select_recommended_codex_skill),
+            ("스킬 생성", self._new_codex_skill_from_current_request),
         ]
         for index, (text, cb) in enumerate(tool_specs):
             btn = QToolButton()

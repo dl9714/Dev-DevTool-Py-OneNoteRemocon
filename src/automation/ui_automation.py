@@ -7,8 +7,10 @@ pywinauto를 사용한 UI 자동화 기능을 제공합니다.
 
 from typing import Optional, List
 
-from src.macos_ui import MacDesktop
+from src.lazy_import import lazy_class
 from src.platform_support import IS_MACOS
+
+MacDesktop = lazy_class("src.macos_ui", "MacDesktop")
 
 
 class UIAutomationClient:

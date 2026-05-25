@@ -213,7 +213,7 @@ $result | ConvertTo-Json -Depth 8 -Compress
         return f"{kind_label} | {profile.get('path', '')}"
 
     def _codex_location_cache_path(self) -> str:
-        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
         return os.path.join(root, "docs", "codex", "onenote-location-cache.json")
 
     def _codex_location_targets_from_saved_targets(self) -> List[Dict[str, str]]:

@@ -279,14 +279,16 @@ class MainWindowMixin24:
             target_row.addWidget(self.codex_hero_target_value, stretch=1)
             hero_layout.addLayout(target_row)
 
-            metrics = QHBoxLayout()
+            metrics = QGridLayout()
             metrics.setSpacing(4)
-            target_tile, self.codex_metric_target_value = make_metric("작업 위치", "0개")
-            draft_tile, self.codex_metric_draft_value = make_metric("요청 초안", "대기")
-            skill_tile, self.codex_metric_skill_value = make_metric("스킬 수", "0개")
-            order_tile, self.codex_metric_order_value = make_metric("작업 주문서", "0개")
-            for tile in (target_tile, draft_tile, skill_tile, order_tile):
-                metrics.addWidget(tile)
+            target_tile, self.codex_metric_target_value = make_metric("위치", "0개")
+            draft_tile, self.codex_metric_draft_value = make_metric("초안", "대기")
+            skill_tile, self.codex_metric_skill_value = make_metric("스킬", "0개")
+            order_tile, self.codex_metric_order_value = make_metric("주문서", "0개")
+            for index, tile in enumerate((target_tile, draft_tile, skill_tile, order_tile)):
+                metrics.addWidget(tile, index // 2, index % 2)
+            metrics.setColumnStretch(0, 1)
+            metrics.setColumnStretch(1, 1)
             hero_layout.addLayout(metrics)
             dashboard_layout.addWidget(hero)
 

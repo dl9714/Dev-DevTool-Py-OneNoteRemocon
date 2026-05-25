@@ -70,7 +70,7 @@ class MainWindowMixin40:
 
         try:
             r = self._fav_undo_batch_reason
-            print(
+            self._dbg_hot(
                 f"[DBG][FAV][UNDO_GRP] end changed={int(changed)} undo={len(self._fav_undo_stack)} redo={len(self._fav_redo_stack)} reason={r} base_len={len(base)} final_len={len(final)}"
             )
         except Exception:
@@ -113,7 +113,7 @@ class MainWindowMixin40:
 
     def _undo_favorite_tree(self):
         try:
-            print(f"[DBG][FAV][UNDO] called undo={len(self._fav_undo_stack)} redo={len(self._fav_redo_stack)} last_len={len(self._fav_last_snapshot or '')}")
+            self._dbg_hot(f"[DBG][FAV][UNDO] called undo={len(self._fav_undo_stack)} redo={len(self._fav_redo_stack)} last_len={len(self._fav_last_snapshot or '')}")
         except Exception:
             pass
         if not self._fav_undo_stack:
@@ -138,7 +138,7 @@ class MainWindowMixin40:
 
     def _redo_favorite_tree(self):
         try:
-            print(f"[DBG][FAV][REDO] called undo={len(self._fav_undo_stack)} redo={len(self._fav_redo_stack)} last_len={len(self._fav_last_snapshot or '')}")
+            self._dbg_hot(f"[DBG][FAV][REDO] called undo={len(self._fav_undo_stack)} redo={len(self._fav_redo_stack)} last_len={len(self._fav_last_snapshot or '')}")
         except Exception:
             pass
         if not self._fav_redo_stack:

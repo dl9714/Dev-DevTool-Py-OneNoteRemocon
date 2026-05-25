@@ -78,6 +78,7 @@ class MainWindowMixin35:
         self._buffer_item_index = {}
         self._first_buffer_item = None
         self._buffer_search_index = []
+        self._buffer_search_index_valid = False
         self._buffer_search_last_match_records = []
         try:
             root = self.buffer_tree.invisibleRootItem()
@@ -106,11 +107,14 @@ class MainWindowMixin35:
                         )
                 for i in range(item.childCount() - 1, -1, -1):
                     stack.append(item.child(i))
+            self._buffer_search_index_valid = True
         except Exception as e:
+            self._buffer_search_index_valid = False
             self._dbg_hot(f"[DBG][BUF][INDEX][FAIL] {e}")
 
     def _rebuild_module_search_index(self) -> None:
         self._module_search_index = []
+        self._module_search_index_valid = False
         self._module_search_last_match_records = []
         try:
             root = self.fav_tree.invisibleRootItem()
@@ -129,7 +133,9 @@ class MainWindowMixin35:
                     )
                 for i in range(item.childCount() - 1, -1, -1):
                     stack.append(item.child(i))
+            self._module_search_index_valid = True
         except Exception as e:
+            self._module_search_index_valid = False
             self._dbg_hot(f"[DBG][MOD][SEARCH_INDEX][FAIL] {e}")
 
     def _set_buffer_search_highlight(self, item: QTreeWidgetItem, enabled: bool) -> None:
@@ -301,9 +307,9 @@ class MainWindowMixin35:
             self._clear_project_buffer_search_highlights()
             return
 
-        if not self._buffer_search_index:
+        if not getattr(self, "_buffer_search_index_valid", False):
             self._rebuild_buffer_item_index()
-        if not self._module_search_index:
+        if not getattr(self, "_module_search_index_valid", False):
             self._rebuild_module_search_index()
 
         previous_query = self._buffer_search_last_applied_key

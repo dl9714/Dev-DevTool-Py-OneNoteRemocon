@@ -215,11 +215,73 @@ class MainWindowMixin23:
     def _open_environment_settings_dialog(self) -> None:
         dialog = QDialog(self)
         dialog.setWindowTitle("환경설정")
-        dialog.resize(560, 160)
+        dialog.resize(680, 300)
 
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
+
+        settings_group = QGroupBox("설정 JSON")
+        settings_layout = QVBoxLayout(settings_group)
+        settings_layout.setContentsMargins(12, 14, 12, 12)
+        settings_layout.setSpacing(8)
+
+        settings_desc = QLabel("프로젝트 실행과 EXE 실행이 같이 사용할 설정 JSON을 선택합니다.")
+        settings_desc.setWordWrap(True)
+        settings_layout.addWidget(settings_desc)
+
+        path_row = QHBoxLayout()
+        path_label = QLabel("현재")
+        path_value = QLineEdit()
+        path_value.setReadOnly(True)
+        path_value.setMinimumHeight(28)
+        path_value.setText(_settings_path_mode_label())
+        path_value.setToolTip(_settings_path_mode_label())
+        path_row.addWidget(path_label)
+        path_row.addWidget(path_value, 1)
+        settings_layout.addLayout(path_row)
+
+        def refresh_settings_path_label() -> None:
+            value = _settings_path_mode_label()
+            path_value.setText(value)
+            path_value.setToolTip(value)
+
+        def choose_existing_settings_json() -> None:
+            if self._choose_existing_shared_settings_json():
+                refresh_settings_path_label()
+
+        def choose_or_create_settings_json() -> None:
+            self._choose_shared_settings_json()
+            refresh_settings_path_label()
+
+        def clear_settings_json() -> None:
+            self._clear_shared_settings_json()
+            refresh_settings_path_label()
+
+        settings_buttons = QHBoxLayout()
+        choose_existing_btn = QToolButton()
+        choose_existing_btn.setText("기존 JSON 선택")
+        choose_existing_btn.clicked.connect(choose_existing_settings_json)
+        settings_buttons.addWidget(choose_existing_btn)
+
+        choose_or_create_btn = QToolButton()
+        choose_or_create_btn.setText("새 위치 지정")
+        choose_or_create_btn.clicked.connect(choose_or_create_settings_json)
+        settings_buttons.addWidget(choose_or_create_btn)
+
+        open_folder_btn = QToolButton()
+        open_folder_btn.setText("폴더 열기")
+        open_folder_btn.clicked.connect(self._open_settings_json_folder)
+        settings_buttons.addWidget(open_folder_btn)
+
+        clear_btn = QToolButton()
+        clear_btn.setText("연결 해제")
+        clear_btn.clicked.connect(clear_settings_json)
+        settings_buttons.addWidget(clear_btn)
+
+        settings_buttons.addStretch(1)
+        settings_layout.addLayout(settings_buttons)
+        layout.addWidget(settings_group)
 
         panel_group = QGroupBox("패널 폭")
         panel_layout = QVBoxLayout(panel_group)

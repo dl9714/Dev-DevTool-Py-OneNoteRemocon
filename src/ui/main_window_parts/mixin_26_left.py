@@ -52,6 +52,7 @@ class MainWindowInitLeftMixin:
                         else:
                             icon = self._icon_file
                     else:
+                        # Open-notebook checks are painted by TreeNameEditDelegate.
                         icon = (
                             self._icon_file
                             if node_type in ("section", "notebook")

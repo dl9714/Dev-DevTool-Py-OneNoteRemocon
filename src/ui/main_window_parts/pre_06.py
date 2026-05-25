@@ -380,12 +380,32 @@ def _normalize_project_search_key(s: Optional[str]) -> str:
     return re.sub(r"\s+", "", text)
 
 
+STALE_FAVORITE_PREFIX = "(\uad6c) "
+STALE_FAVORITE_PREFIXES = (
+    STALE_FAVORITE_PREFIX,
+    "(old) ",
+    "(\u0411\u0418) ",
+    "(\u6398) ",
+    "(\u6d3d\u6d29) ",
+)
+
+
 def _strip_stale_favorite_prefix(text: Optional[str]) -> str:
     raw = (text or "").strip()
-    for prefix in ("(구) ", "(old) "):
+    for prefix in STALE_FAVORITE_PREFIXES:
         if raw.startswith(prefix):
             return raw[len(prefix) :].strip()
     return raw
+
+
+def _is_stale_favorite_name(text: Optional[str]) -> bool:
+    raw = (text or "").strip()
+    return any(raw.startswith(prefix) for prefix in STALE_FAVORITE_PREFIXES)
+
+
+def _stale_favorite_display_name(text: Optional[str]) -> str:
+    clean = _strip_stale_favorite_prefix(text)
+    return f"{STALE_FAVORITE_PREFIX}{clean}" if clean else ""
 
 
 def select_section_by_text(

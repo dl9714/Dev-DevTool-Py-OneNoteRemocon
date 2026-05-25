@@ -6,14 +6,10 @@ OneNote 윈도우 검색, 검증, 연결 시그니처 관리를 담당합니다.
 """
 
 import os
-import ctypes
+import time
 from typing import Optional, List, Dict, Any
 
-try:
-    from ctypes import wintypes
-except ImportError:  # pragma: no cover - non-Windows
-    wintypes = None
-
+from src.lazy_import import LazyAttr, LazyModule, lazy_class
 from src.constants import (
     ONENOTE_CLASS_NAME,
     ONENOTE_KEYWORDS,
@@ -23,12 +19,67 @@ from src.constants import (
     SCORE_WEIGHT_CLASS,
     SCORE_WEIGHT_EXE,
 )
-from src.macos_ui import (
-    MacDesktop,
-    enumerate_macos_windows_quick,
-    is_onenote_window_info as is_macos_onenote_window_info,
-)
 from src.platform_support import IS_MACOS, IS_WINDOWS, ONENOTE_MAC_BUNDLE_ID
+
+ctypes = LazyModule("ctypes")
+wintypes = LazyModule("ctypes.wintypes")
+MacDesktop = lazy_class("src.macos_ui", "MacDesktop")
+enumerate_macos_windows_quick = LazyAttr(
+    "src.macos_ui", "enumerate_macos_windows_quick"
+)
+is_macos_onenote_window_info = LazyAttr(
+    "src.macos_ui", "is_onenote_window_info"
+)
+
+_PROCESS_IMAGE_PATH_API = None
+_PROCESS_IMAGE_PATH_CACHE: Dict[int, Dict[str, Any]] = {}
+_PROCESS_IMAGE_PATH_CACHE_TTL_SEC = 5.0
+
+
+class _LazyUser32:
+    __slots__ = ("_value",)
+
+    def __init__(self):
+        self._value = None
+
+    def _get(self):
+        if self._value is None:
+            self._value = ctypes.windll.user32
+        return self._value
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+    def __bool__(self):
+        return True
+
+
+def _get_process_image_path_api():
+    global _PROCESS_IMAGE_PATH_API
+    if _PROCESS_IMAGE_PATH_API is not None:
+        return _PROCESS_IMAGE_PATH_API
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    OpenProcess = kernel32.OpenProcess
+    OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    OpenProcess.restype = wintypes.HANDLE
+
+    QueryFullProcessImageNameW = kernel32.QueryFullProcessImageNameW
+    QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    QueryFullProcessImageNameW.restype = wintypes.BOOL
+
+    CloseHandle = kernel32.CloseHandle
+    CloseHandle.argtypes = [wintypes.HANDLE]
+    CloseHandle.restype = wintypes.BOOL
+
+    _PROCESS_IMAGE_PATH_API = (OpenProcess, QueryFullProcessImageNameW, CloseHandle)
+    return _PROCESS_IMAGE_PATH_API
 
 
 class WindowManager:
@@ -36,7 +87,7 @@ class WindowManager:
 
     def __init__(self):
         self._current_pid = os.getpid()
-        self._user32 = ctypes.windll.user32 if IS_WINDOWS else None
+        self._user32 = _LazyUser32() if IS_WINDOWS else None
 
     # ==================== Win32 API 헬퍼 메소드 ====================
 
@@ -58,33 +109,24 @@ class WindowManager:
     def get_process_image_path(self, pid: int) -> Optional[str]:
         if not pid:
             return None
-        if not IS_WINDOWS or wintypes is None:
+        if not IS_WINDOWS:
             return None
+
+        now = time.monotonic()
+        cached = _PROCESS_IMAGE_PATH_CACHE.get(pid)
+        if cached and now < float(cached.get("expires_at", 0.0)):
+            return cached.get("path")
 
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
-        # 64비트 안전: use_last_error로 WinAPI 에러 사용 가능
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
-        OpenProcess = kernel32.OpenProcess
-        OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        OpenProcess.restype = wintypes.HANDLE
-
-        QueryFullProcessImageNameW = kernel32.QueryFullProcessImageNameW
-        QueryFullProcessImageNameW.argtypes = [
-            wintypes.HANDLE,
-            wintypes.DWORD,
-            wintypes.LPWSTR,
-            ctypes.POINTER(wintypes.DWORD),
-        ]
-        QueryFullProcessImageNameW.restype = wintypes.BOOL
-
-        CloseHandle = kernel32.CloseHandle
-        CloseHandle.argtypes = [wintypes.HANDLE]
-        CloseHandle.restype = wintypes.BOOL
+        OpenProcess, QueryFullProcessImageNameW, CloseHandle = _get_process_image_path_api()
 
         hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not hProcess:
+            _PROCESS_IMAGE_PATH_CACHE[pid] = {
+                "expires_at": now + _PROCESS_IMAGE_PATH_CACHE_TTL_SEC,
+                "path": None,
+            }
             return None
 
         try:
@@ -95,13 +137,22 @@ class WindowManager:
                 buf = ctypes.create_unicode_buffer(buf_len.value)
                 ok = QueryFullProcessImageNameW(hProcess, 0, buf, ctypes.byref(buf_len))
                 if ok:
-                    return buf.value
+                    path = buf.value
+                    _PROCESS_IMAGE_PATH_CACHE[pid] = {
+                        "expires_at": now + _PROCESS_IMAGE_PATH_CACHE_TTL_SEC,
+                        "path": path,
+                    }
+                    return path
                 # 버퍼 부족 시 한 번 정도 키워 봄
                 err = ctypes.get_last_error()
                 # ERROR_INSUFFICIENT_BUFFER = 122
                 if err == 122 and size < 4096:
                     size *= 2
                     continue
+                _PROCESS_IMAGE_PATH_CACHE[pid] = {
+                    "expires_at": now + _PROCESS_IMAGE_PATH_CACHE_TTL_SEC,
+                    "path": None,
+                }
                 return None
         finally:
             CloseHandle(hProcess)
@@ -118,7 +169,7 @@ class WindowManager:
 
         results = []
 
-        if not IS_WINDOWS or self._user32 is None or wintypes is None:
+        if not IS_WINDOWS or self._user32 is None:
             return enumerate_macos_windows_quick(filter_title_substr=filter_title_substr)
 
         @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)

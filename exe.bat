@@ -19,7 +19,7 @@ echo [INFO] Working directory: %CD%
 echo.
 
 :: Python 확인
-python --version >nul 2>&1
+py -3 --version >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] Python이 설치되어 있지 않거나 PATH에 없습니다.
     pause
@@ -27,10 +27,10 @@ if errorlevel 1 (
 )
 
 :: PyInstaller 확인
-pip show pyinstaller >nul 2>&1
+py -3 -m pip show pyinstaller >nul 2>&1
 if errorlevel 1 (
     echo [WARN] PyInstaller가 설치되어 있지 않습니다. 설치를 시작합니다...
-    pip install pyinstaller
+    py -3 -m pip install pyinstaller
     if errorlevel 1 (
         echo [ERROR] PyInstaller 설치에 실패했습니다.
         pause
@@ -49,14 +49,7 @@ echo [INFO] Building OneNote_Remocon (onedir mode)...
 echo ─────────────────────────────────────────────────
 echo.
 
-pyinstaller --onedir ^
-    --windowed ^
-    --name "OneNote_Remocon" ^
-    --icon="%~dp0assets\app_icon.ico" ^
-    --add-data "%~dp0assets\app_icon.ico;assets" ^
-    --add-data "%~dp0assets\app_icon.png;assets" ^
-    --add-data "%~dp0OneNote_Remocon_Setting.json;." ^
-    "%~dp0main.py"
+py -3 -m PyInstaller --noconfirm --clean "%~dp0OneNote_Remocon.spec"
 
 if errorlevel 1 (
     echo.

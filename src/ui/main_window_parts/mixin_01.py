@@ -58,9 +58,11 @@ class MainWindowMixin01:
         self._buffer_search_clear_bg = QBrush()
         self._buffer_search_clear_fg = QBrush()
         self._buffer_search_index: List[Dict[str, Any]] = []
+        self._buffer_search_index_valid = False
         self._buffer_search_last_match_records: List[Dict[str, Any]] = []
         self._buffer_search_highlighted_by_id: Dict[int, QTreeWidgetItem] = {}
         self._module_search_index: List[Dict[str, Any]] = []
+        self._module_search_index_valid = False
         self._module_search_last_match_records: List[Dict[str, Any]] = []
         self._module_search_highlighted_by_id: Dict[int, QTreeWidgetItem] = {}
         self._buffer_search_match_count = 0
@@ -86,6 +88,7 @@ class MainWindowMixin01:
         self._aggregate_cache = []
         self._aggregate_display_cache_sig = None
         self._aggregate_display_cache = []
+        self._aggregate_display_cache_snapshot = None
         self._aggregate_display_cache_kind = None
         self._aggregate_display_cache_source_id = 0
         self._aggregate_classified_keys_cache_valid = False

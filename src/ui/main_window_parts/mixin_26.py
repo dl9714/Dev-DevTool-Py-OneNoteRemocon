@@ -92,7 +92,7 @@ class MainWindowMixin26:
         file_menu.addAction(clear_shared_settings_action)
 
         settings_menu = menubar.addMenu("&환경설정")
-        panel_width_action = QAction("패널 폭 조정...", self)
+        panel_width_action = QAction("환경설정...", self)
         panel_width_action.triggered.connect(self._open_environment_settings_dialog)
         settings_menu.addAction(panel_width_action)
 

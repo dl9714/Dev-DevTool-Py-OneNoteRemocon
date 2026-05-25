@@ -329,7 +329,7 @@ class MainWindowMixin13:
             pass
 
     def _codex_targets_path(self) -> str:
-        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
         return os.path.join(root, "docs", "codex", "onenote-targets.json")
 
     def _default_codex_targets(self) -> List[Dict[str, str]]:

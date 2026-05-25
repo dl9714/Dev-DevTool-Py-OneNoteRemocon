@@ -29,7 +29,8 @@ class MainWindowMixin15:
         lookup_row = QHBoxLayout()
         lookup_row.setSpacing(6)
         self.codex_location_lookup_toggle = QToolButton()
-        self.codex_location_lookup_toggle.setText("OneNote 조회 OFF")
+        self.codex_location_lookup_toggle.setText("조회 OFF")
+        self.codex_location_lookup_toggle.setToolTip("저장된 위치 목록을 드롭다운에 표시합니다.")
         self.codex_location_lookup_toggle.setMinimumWidth(0)
         self.codex_location_lookup_toggle.setSizePolicy(
             QSizePolicy.Policy.Ignored,
@@ -42,6 +43,7 @@ class MainWindowMixin15:
         lookup_row.addWidget(self.codex_location_lookup_toggle, stretch=1)
 
         self.codex_location_lookup_refresh_btn = QToolButton()
+        self.codex_location_lookup_refresh_btn.setProperty("variant", "warning")
         self.codex_location_lookup_refresh_btn.setText("조회")
         self.codex_location_lookup_refresh_btn.setMinimumWidth(0)
         self.codex_location_lookup_refresh_btn.setSizePolicy(
@@ -125,12 +127,12 @@ class MainWindowMixin15:
         actions.setSpacing(6)
 
         apply_btn = QToolButton()
-        apply_btn.setText("🎯 요청에 넣기")
+        apply_btn.setText("요청 넣기")
         apply_btn.setProperty("variant", "primary")
         apply_btn.clicked.connect(self._apply_codex_target_to_request)
 
         save_btn = QToolButton()
-        save_btn.setText("💾 위치 저장")
+        save_btn.setText("위치 저장")
         save_btn.clicked.connect(self._save_codex_target_profile)
 
         actions.addWidget(apply_btn, stretch=2)
@@ -141,10 +143,10 @@ class MainWindowMixin15:
         util_buttons.setHorizontalSpacing(6)
         util_buttons.setVerticalSpacing(6)
         target_tools = [
-            ("📋 위치 복사", self._copy_codex_target_profile_json_to_clipboard),
-            ("🗂️ 저장위치 복사", self._copy_codex_all_targets_json_to_clipboard),
-            ("🧭 위치조회 요청", self._copy_codex_onenote_inventory_script_to_clipboard),
-            ("📄 페이지목록 요청", self._copy_codex_page_reader_script_to_clipboard),
+            ("위치 복사", self._copy_codex_target_profile_json_to_clipboard),
+            ("저장 복사", self._copy_codex_all_targets_json_to_clipboard),
+            ("위치 요청", self._copy_codex_onenote_inventory_script_to_clipboard),
+            ("페이지 요청", self._copy_codex_page_reader_script_to_clipboard),
         ]
         for index, (text, cb) in enumerate(target_tools):
             btn = QToolButton()

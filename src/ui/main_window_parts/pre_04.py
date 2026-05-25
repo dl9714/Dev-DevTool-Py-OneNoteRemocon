@@ -364,7 +364,25 @@ def ensure_pywinauto():
 
 
 # ----------------- 0.2 Win32 빠른 창 열거 -----------------
-_user32 = ctypes.windll.user32 if IS_WINDOWS else None
+class _LazyUser32:
+    __slots__ = ("_value",)
+
+    def __init__(self):
+        self._value = None
+
+    def _get(self):
+        if self._value is None:
+            self._value = ctypes.windll.user32
+        return self._value
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+    def __bool__(self):
+        return True
+
+
+_user32 = _LazyUser32() if IS_WINDOWS else None
 
 
 def _win_get_window_text(hwnd):

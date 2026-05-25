@@ -94,50 +94,83 @@ class MainWindowMixin30:
 
     def _on_onenote_list_ready(self, results: List[Dict]):
         self.onenote_windows_info = results
-        self.onenote_list_widget.clear()
+        list_widget = self.onenote_list_widget
+        previous_updates_enabled = list_widget.updatesEnabled()
+        list_widget.setUpdatesEnabled(False)
+        list_widget.clear()
         self._dbg_hot(f"[DBG][LIST] onenote_windows={len(results)}")
         selection_key = self._pending_onenote_list_selection_key
         self._pending_onenote_list_selection_key = None
 
-        if not results:
-            if IS_MACOS and self._mac_empty_scan_retry_attempts < 2:
-                self._mac_empty_scan_retry_attempts += 1
-                retry_delay_ms = 1200 * self._mac_empty_scan_retry_attempts
-                self.onenote_list_widget.addItem(
-                    "실행 중인 OneNote 창을 찾지 못했습니다. 잠시 후 다시 확인합니다..."
-                )
-                self._mac_empty_scan_retry_timer.start(retry_delay_ms)
-                self._dbg_hot(
-                    "[DBG][LIST][MAC]",
-                    f"empty_retry={self._mac_empty_scan_retry_attempts}",
-                    f"delay_ms={retry_delay_ms}",
-                )
-            else:
-                self.onenote_list_widget.addItem("실행 중인 OneNote 창을 찾지 못했습니다.")
-        else:
-            self._mac_empty_scan_retry_attempts = 0
-            if self._mac_empty_scan_retry_timer.isActive():
-                self._mac_empty_scan_retry_timer.stop()
-            duplicate_title_counts: Dict[str, int] = {}
-            for info in results:
+        try:
+            user_role = Qt.ItemDataRole.UserRole
+            if not results:
+                if IS_MACOS and self._mac_empty_scan_retry_attempts < 2:
+                    self._mac_empty_scan_retry_attempts += 1
+                    retry_delay_ms = 1200 * self._mac_empty_scan_retry_attempts
+                    list_widget.addItem(
+                        "실행 중인 OneNote 창을 찾지 못했습니다. 잠시 후 다시 확인합니다..."
+                    )
+                    self._mac_empty_scan_retry_timer.start(retry_delay_ms)
+                    self._dbg_hot(
+                        "[DBG][LIST][MAC]",
+                        f"empty_retry={self._mac_empty_scan_retry_attempts}",
+                        f"delay_ms={retry_delay_ms}",
+                    )
+                else:
+                    list_widget.addItem("실행 중인 OneNote 창을 찾지 못했습니다.")
+            elif len(results) == 1:
+                self._mac_empty_scan_retry_attempts = 0
+                if self._mac_empty_scan_retry_timer.isActive():
+                    self._mac_empty_scan_retry_timer.stop()
+                info = results[0]
                 display_title = self._preferred_onenote_list_display_title(info)
-                title_key = display_title.strip().casefold()
-                duplicate_title_counts[title_key] = (
-                    duplicate_title_counts.get(title_key, 0) + 1
-                )
-            for info in results:
                 item = QListWidgetItem(
-                    self._format_onenote_list_item_label(info, duplicate_title_counts)
+                    self._format_onenote_list_item_label(
+                        info,
+                        display_title=display_title,
+                        duplicates=1,
+                    )
                 )
-                item.setData(Qt.ItemDataRole.UserRole, dict(info))
-                self.onenote_list_widget.addItem(item)
+                item.setData(user_role, dict(info))
+                list_widget.addItem(item)
                 item_key = (info.get("handle"), info.get("pid"), info.get("title"))
                 if selection_key and item_key == selection_key:
-                    self.onenote_list_widget.setCurrentItem(item)
-            if self.onenote_list_widget.currentItem() is None and self.onenote_list_widget.count() > 0:
-                self.onenote_list_widget.setCurrentRow(0)
-
-        self.onenote_list_widget.setEnabled(True)
+                    list_widget.setCurrentItem(item)
+                if list_widget.currentItem() is None:
+                    list_widget.setCurrentRow(0)
+            else:
+                self._mac_empty_scan_retry_attempts = 0
+                if self._mac_empty_scan_retry_timer.isActive():
+                    self._mac_empty_scan_retry_timer.stop()
+                duplicate_title_counts: Dict[str, int] = {}
+                display_rows = []
+                for info in results:
+                    display_title = self._preferred_onenote_list_display_title(info)
+                    title_key = display_title.strip().casefold()
+                    display_rows.append((info, display_title, title_key))
+                    duplicate_title_counts[title_key] = (
+                        duplicate_title_counts.get(title_key, 0) + 1
+                    )
+                for info, display_title, title_key in display_rows:
+                    item = QListWidgetItem(
+                        self._format_onenote_list_item_label(
+                            info,
+                            duplicate_title_counts,
+                            display_title=display_title,
+                            duplicates=duplicate_title_counts.get(title_key, 0),
+                        )
+                    )
+                    item.setData(user_role, dict(info))
+                    list_widget.addItem(item)
+                    item_key = (info.get("handle"), info.get("pid"), info.get("title"))
+                    if selection_key and item_key == selection_key:
+                        list_widget.setCurrentItem(item)
+                if list_widget.currentItem() is None and list_widget.count() > 0:
+                    list_widget.setCurrentRow(0)
+        finally:
+            list_widget.setUpdatesEnabled(previous_updates_enabled)
+        list_widget.setEnabled(True)
         self.refresh_button.setEnabled(True)
         self._sync_onenote_list_action_buttons()
         if (
@@ -234,12 +267,16 @@ class MainWindowMixin30:
         self,
         info: Dict[str, Any],
         duplicate_title_counts: Optional[Dict[str, int]] = None,
+        *,
+        display_title: Optional[str] = None,
+        duplicates: Optional[int] = None,
     ) -> str:
-        display_title = self._preferred_onenote_list_display_title(info)
-        title_key = display_title.strip().casefold()
-        duplicates = 0
-        if duplicate_title_counts:
-            duplicates = int(duplicate_title_counts.get(title_key, 0))
+        display_title = display_title or self._preferred_onenote_list_display_title(info)
+        if duplicates is None:
+            duplicates = 0
+            if duplicate_title_counts:
+                title_key = display_title.strip().casefold()
+                duplicates = int(duplicate_title_counts.get(title_key, 0))
 
         if duplicates <= 1:
             return display_title

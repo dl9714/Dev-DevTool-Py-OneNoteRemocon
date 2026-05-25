@@ -89,11 +89,10 @@ class MainWindowMixin33:
 
         source_id = id(source_nodes)
         if (
-            not IS_WINDOWS
-            and
             source_id == getattr(self, "_aggregate_display_cache_source_id", 0)
             and getattr(self, "_aggregate_display_cache_kind", None) == "categorized"
             and isinstance(getattr(self, "_aggregate_display_cache", None), list)
+            and getattr(self, "_aggregate_classified_keys_cache_valid", False)
         ):
             return self._aggregate_display_cache
 
@@ -112,11 +111,16 @@ class MainWindowMixin33:
         ):
             return self._aggregate_display_cache
 
-        notebooks = self._collect_notebook_nodes_from_nodes(source_nodes, include_keys=True)
+        notebooks = self._collect_notebook_nodes_from_nodes(
+            source_nodes,
+            include_keys=True,
+            sort_result=False,
+        )
         if not notebooks:
             notebooks = self._collect_notebook_nodes_from_nodes(
                 _collect_all_sections_dedup(self.settings),
                 include_keys=True,
+                sort_result=False,
             )
 
         unclassified: List[Dict[str, Any]] = []
@@ -150,6 +154,7 @@ class MainWindowMixin33:
         self._aggregate_display_cache_sig = cache_sig
         self._aggregate_display_cache_kind = "categorized"
         self._aggregate_display_cache = result
+        self._aggregate_display_cache_snapshot = None
         self._aggregate_display_cache_source_id = source_id
         return result
 
@@ -343,7 +348,10 @@ class MainWindowMixin33:
         try:
             source_nodes = self._aggregate_source_nodes_for_fast_classification()
             categorized = self._build_aggregate_categorized_display_nodes(source_nodes)
-            aggregate_nodes = self._collect_notebook_nodes_from_nodes(categorized)
+            aggregate_nodes = self._collect_notebook_nodes_from_nodes(
+                categorized,
+                sort_result=False,
+            )
             for node in aggregate_nodes:
                 if bool(node.get("is_open") or (node.get("target") or {}).get("is_open")):
                     continue

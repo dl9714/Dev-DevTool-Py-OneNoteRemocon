@@ -41,8 +41,18 @@ class MainWindowMixin36:
             and getattr(self, "_last_center_payload_snapshot", None) is not None
         ):
             return
+        is_aggregate_display_cache = (
+            source_id
+            and source_id == getattr(self, "_aggregate_display_cache_source_id", 0)
+            and node_data is getattr(self, "_aggregate_display_cache", None)
+        )
+        if is_aggregate_display_cache:
+            payload_raw = getattr(self, "_aggregate_display_cache_snapshot", None)
         try:
-            payload_raw = json.dumps(node_data, sort_keys=True, ensure_ascii=False)
+            if payload_raw is None:
+                payload_raw = json.dumps(node_data, sort_keys=True, ensure_ascii=False)
+                if is_aggregate_display_cache:
+                    self._aggregate_display_cache_snapshot = payload_raw
         except Exception:
             payload_raw = None
 
@@ -62,6 +72,7 @@ class MainWindowMixin36:
         try:
             self.fav_tree.clear()
             self._module_search_index = []
+            self._module_search_index_valid = False
             self._module_search_last_match_records = []
             self._module_search_highlighted_by_id = {}
             self._module_search_match_count = 0
@@ -77,9 +88,7 @@ class MainWindowMixin36:
                 f"[BOOT][PERF][FAV_REBUILD] total_nodes={total_nodes} build_ms={build_ms:.1f}"
             )
 
-            # ✅ 2패널은 '그룹이 항상 펼쳐진 상태'가 기본 UX
-            #    - 예전에는 최초 1회만 펼쳤는데, 그 이후엔 항상 접힌 상태로 복원되어 사용성이 나빠짐
-            #    - expandAll() 대신 '자식이 있는 노드만 expandItem' 방식으로 그룹만 펼쳐 성능도 방어
+            # Keep large rebuilt trees expanded without calling expandAll().
             self._expand_fav_groups_always(total_nodes=total_nodes, reason="rebuild")
             self._last_center_payload_hash = None
             self._last_center_payload_snapshot = payload_raw
@@ -103,6 +112,7 @@ class MainWindowMixin36:
         if getattr(self, "_fav_undo_suspended", False):
             return
         self._module_search_index = []
+        self._module_search_index_valid = False
         self._module_search_last_match_records = []
         self._buffer_search_last_applied_key = ""
         self._fav_save_pending = True
@@ -123,8 +133,10 @@ class MainWindowMixin36:
             invalidate_classified_keys=self.active_buffer_id != AGG_BUFFER_ID
         )
         self._module_search_index = []
+        self._module_search_index_valid = False
         self._module_search_last_match_records = []
         self._buffer_search_index = []
+        self._buffer_search_index_valid = False
         self._buffer_search_last_match_records = []
         self._buffer_search_last_applied_key = ""
 
@@ -267,11 +279,26 @@ class MainWindowMixin36:
         self._buffer_item_index = {}
         self._first_buffer_item = None
         self._buffer_search_index = []
+        self._buffer_search_index_valid = False
         self._buffer_search_last_match_records = []
+        search_input = getattr(self, "module_project_search_input", None)
+        search_query = (
+            _normalize_project_search_key(search_input.text())
+            if search_input is not None
+            else ""
+        )
+        rebuild_search_index = bool(search_query)
         root = self.buffer_tree.invisibleRootItem()
         structure = []
         for i in range(root.childCount()):
-            structure.append(self._serialize_buffer_item(root.child(i), rebuild_index=True))
+            structure.append(
+                self._serialize_buffer_item(
+                    root.child(i),
+                    rebuild_index=True,
+                    rebuild_search_index=rebuild_search_index,
+                )
+            )
+        self._buffer_search_index_valid = rebuild_search_index
 
         try:
             structure_sig = hashlib.md5(
@@ -305,6 +332,7 @@ class MainWindowMixin36:
         item: QTreeWidgetItem,
         *,
         rebuild_index: bool = False,
+        rebuild_search_index: bool = True,
     ) -> Dict:
         node_type = item.data(0, ROLE_TYPE)
         payload = item.data(0, ROLE_DATA) or {}
@@ -314,7 +342,7 @@ class MainWindowMixin36:
                 self._buffer_item_index[item_id] = item
                 if node_type == "buffer" and self._first_buffer_item is None:
                     self._first_buffer_item = item
-            if node_type == "buffer":
+            if rebuild_search_index and node_type == "buffer":
                 search_key = self._project_buffer_search_key_for_item(item)
                 if search_key:
                     parents = []
@@ -341,6 +369,7 @@ class MainWindowMixin36:
                     self._serialize_buffer_item(
                         item.child(i),
                         rebuild_index=rebuild_index,
+                        rebuild_search_index=rebuild_search_index,
                     )
                 )
             node["children"] = children

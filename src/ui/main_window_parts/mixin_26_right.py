@@ -194,6 +194,7 @@ class MainWindowInitRightMixin:
         right_layout.addStretch(1)
 
         workspace_panel = QWidget()
+        workspace_panel.setMinimumWidth(320)
         workspace_layout = QVBoxLayout(workspace_panel)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
         workspace_layout.setSpacing(0)
@@ -206,11 +207,13 @@ class MainWindowInitRightMixin:
         self._codex_harness_tab_loaded = False
         self.remocon_workspace_tabs.addTab(right_panel, _remocon_workspace_tab_title())
         self.remocon_workspace_tabs.addTab(
-            self._build_codex_tab_placeholder("remocon"), "원노트 리모컨"
+            self._build_codex_tab_placeholder("remocon"), "리모컨"
         )
         self.remocon_workspace_tabs.addTab(
-            self._build_codex_tab_placeholder("harness"), "원노트 하네스"
+            self._build_codex_tab_placeholder("harness"), "하네스"
         )
+        self.remocon_workspace_tabs.setTabToolTip(1, "원노트 리모컨")
+        self.remocon_workspace_tabs.setTabToolTip(2, "원노트 하네스")
         self.remocon_workspace_tabs.currentChanged.connect(
             self._on_remocon_workspace_tab_changed
         )

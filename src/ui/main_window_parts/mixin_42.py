@@ -361,13 +361,17 @@ class MainWindowMixin42:
                 current_name = ""
 
         base_name = current_name or fallback_name or ""
-        stale_prefixes = ("(구) ", "(old) ")
-        if not base_name:
+        clean_name = _strip_stale_favorite_prefix(base_name)
+        stale_name = _stale_favorite_display_name(clean_name)
+        if not stale_name:
             return ""
-        for prefix in stale_prefixes:
-            if base_name.startswith(prefix):
-                return base_name[len(prefix):]
-        return base_name
+        if item is not None and current_name != stale_name:
+            try:
+                item.setText(0, stale_name)
+                self._save_favorites()
+            except Exception:
+                pass
+        return stale_name
 
     def _restore_favorite_item_from_stale(
         self,
@@ -389,7 +393,7 @@ class MainWindowMixin42:
         if item is None:
             return result
 
-        stale_prefixes = ("(구) ", "(old) ")
+        stale_prefixes = STALE_FAVORITE_PREFIXES
         restored_name = current_name or fallback_name or ""
         for prefix in stale_prefixes:
             if restored_name.startswith(prefix):

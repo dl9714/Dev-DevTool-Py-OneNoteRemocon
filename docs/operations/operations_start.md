@@ -82,12 +82,12 @@
 - 실제 코딩, 문서 작성, 검증, 운영 작업이 이루어지는 실행층이다.
 - 기대 산출물과 검증 방법이 없는 Task는 미완성 Task로 본다.
 
-### operations-operations-context/backlog.md
+### operations-context/backlog.md
 - 아직 확정하지 않은 후보, 아이디어, 개선안을 담는다.
 - Todo를 오염시키지 않으면서 가치 있는 후보를 보관하는 완충층이다.
 - 나중에 아젠다나 Todo로 승격할 수 있는 재료를 모은다.
 
-### operations-operations-context/status.md
+### operations-context/status.md
 - 현재 결과물과 진척도를 증거 기반으로 기록한다.
 - 무엇이 끝났고 무엇이 비었는지, 어떤 테스트와 운영 근거가 있는지 남긴다.
 - 비전 대비 현재 위치를 판단하는 핵심 근거 문서다.
@@ -96,12 +96,12 @@
 
 1. `operations_start.md`를 읽고 전체 구조와 규칙을 파악한다.
 2. `operations-plaining/vision.md`를 읽고 사용자의 방향과 금지사항을 이해한다.
-3. `operations-operations-context/status.md`를 읽고 실제 결과물, 빈 구간, 진척도를 파악한다.
-4. 필요하면 `operations-operations-context/backlog.md`를 읽어 아직 확정되지 않은 후보를 확인한다.
+3. `operations-context/status.md`를 읽고 실제 결과물, 빈 구간, 진척도를 파악한다.
+4. 필요하면 `operations-context/backlog.md`를 읽어 아직 확정되지 않은 후보를 확인한다.
 5. `operations-plaining/agenda.md`에 지금 중요한 논점을 정리한다.
 6. `operations-plaining/todo/todo.md`에 하기로 확정한 작업 묶음을 올린다.
 7. `operations-plaining/task/task.md`에서 바로 실행 가능한 최소 단위로 쪼갠다.
-8. 생산 후에는 다시 `operations-operations-context/status.md`에 증거를 남겨 다음 루프에 반영한다.
+8. 생산 후에는 다시 `operations-context/status.md`에 증거를 남겨 다음 루프에 반영한다.
 
 ## 미래 AI를 위한 읽기 규칙
 

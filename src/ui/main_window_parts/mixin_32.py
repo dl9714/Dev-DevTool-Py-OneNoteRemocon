@@ -72,7 +72,7 @@ class MainWindowMixin32:
         candidate_scope = str(
             getattr(self, "_last_open_all_candidate_scope", "SETTINGS_FALLBACK") or ""
         )
-        print(
+        self._dbg_hot(
             "[DBG][OPEN_ALL][CANDIDATES]",
             f"scope={candidate_scope}",
             f"count={len(notebook_candidates)}",
@@ -267,6 +267,7 @@ class MainWindowMixin32:
         self._aggregate_cache = []
         self._aggregate_display_cache_sig = None
         self._aggregate_display_cache = []
+        self._aggregate_display_cache_snapshot = None
         self._aggregate_display_cache_kind = None
         self._aggregate_display_cache_source_id = 0
         if invalidate_classified_keys:
@@ -300,6 +301,7 @@ class MainWindowMixin32:
         self._aggregate_display_cache_sig = sig
         self._aggregate_display_cache_kind = kind
         self._aggregate_display_cache = data
+        self._aggregate_display_cache_snapshot = None
         self._aggregate_display_cache_source_id = source_id
         return data
 
@@ -343,7 +345,13 @@ class MainWindowMixin32:
         cache[cache_key] = result
         return result
 
-    def _collect_notebook_nodes_from_nodes(self, nodes: Any, *, include_keys: bool = False) -> List[Any]:
+    def _collect_notebook_nodes_from_nodes(
+        self,
+        nodes: Any,
+        *,
+        include_keys: bool = False,
+        sort_result: bool = True,
+    ) -> List[Any]:
         if not isinstance(nodes, list):
             return []
         found: List[Any] = []
@@ -401,10 +409,11 @@ class MainWindowMixin32:
             data = node.get("data")
             if isinstance(data, list):
                 stack.extend(reversed(data))
-        try:
-            found.sort(key=lambda n: _name_sort_key(((n[0] if include_keys else n) or {}).get("name", "")))
-        except Exception:
-            pass
+        if sort_result:
+            try:
+                found.sort(key=lambda n: _name_sort_key(((n[0] if include_keys else n) or {}).get("name", "")))
+            except Exception:
+                pass
         return found
 
 _publish_context(globals())

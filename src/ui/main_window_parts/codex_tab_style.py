@@ -181,6 +181,17 @@ def codex_tab_stylesheet(codex_font_stack: str) -> str:
             QToolButton[variant="primary"]:hover {
                 background-color: #C1F56D;
             }
+            QToolButton[variant="warning"] {
+                background-color: #F59E0B;
+                color: #1F1300;
+            }
+            QToolButton[variant="warning"]:hover {
+                background-color: #FBBF24;
+            }
+            QToolButton[variant="warning"]:disabled {
+                background-color: #8A5A12;
+                color: #2F2108;
+            }
             QLineEdit, QTextEdit, QListWidget, QComboBox {
                 background-color: #0C0E11;
                 color: #E2E2E6;

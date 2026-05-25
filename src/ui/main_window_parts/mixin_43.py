@@ -118,7 +118,7 @@ class MainWindowMixin43:
                 target = {}
 
             display_name = current_name
-            stale_prefixes = ("(구) ", "(old) ")
+            stale_prefixes = STALE_FAVORITE_PREFIXES
             for prefix in stale_prefixes:
                 if display_name.startswith(prefix):
                     display_name = display_name[len(prefix):]
@@ -237,7 +237,7 @@ class MainWindowMixin43:
                 except Exception:
                     current_name = ""
 
-            stale_prefixes = ("(구) ", "(old) ")
+            stale_prefixes = STALE_FAVORITE_PREFIXES
             if item is not None and not any(
                 current_name.startswith(prefix) for prefix in stale_prefixes
             ):

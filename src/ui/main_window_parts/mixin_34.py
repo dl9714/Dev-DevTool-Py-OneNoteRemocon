@@ -96,6 +96,7 @@ class MainWindowMixin34:
             self._last_center_payload_source_id = 0
             self._last_center_payload_hash = None # 해시 캐시 초기화
             self._module_search_index = []
+            self._module_search_index_valid = False
             self._module_search_last_match_records = []
             self._module_search_highlighted_by_id = {}
             self._module_search_match_count = 0
@@ -122,6 +123,7 @@ class MainWindowMixin34:
         self._buffer_item_index = {}
         self._first_buffer_item = None
         self._buffer_search_index = []
+        self._buffer_search_index_valid = False
         self._buffer_search_last_match_records = []
         self._buffer_search_highlighted_by_id = {}
         self._buffer_search_match_count = 0

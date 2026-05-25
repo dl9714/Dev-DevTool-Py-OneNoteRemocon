@@ -205,29 +205,75 @@ def _read_settings_path_pointer(path: str) -> str:
         return ""
 
 
-def _get_external_settings_file_path() -> str:
-    env_path = _expand_external_settings_path(os.environ.get(SETTINGS_PATH_ENV, ""))
-    if env_path:
-        return env_path
+_SETTINGS_PATH_RESOLUTION_CACHE = {
+    "env_raw": None,
+    "pointer_sigs": None,
+    "external": "",
+    "settings_path": "",
+}
 
-    user_pointer = _read_settings_path_pointer(_settings_path_config_file())
-    if user_pointer:
-        return user_pointer
 
-    local_pointer_candidates = [
+def _clear_settings_path_resolution_cache() -> None:
+    _SETTINGS_PATH_RESOLUTION_CACHE["env_raw"] = None
+    _SETTINGS_PATH_RESOLUTION_CACHE["pointer_sigs"] = None
+    _SETTINGS_PATH_RESOLUTION_CACHE["external"] = ""
+    _SETTINGS_PATH_RESOLUTION_CACHE["settings_path"] = ""
+
+
+def _settings_pointer_candidates() -> List[str]:
+    return [
+        _settings_path_config_file(),
         os.path.join(_get_default_settings_dir(), SETTINGS_PATH_POINTER_FILE),
         os.path.join(_get_app_base_path(), SETTINGS_PATH_POINTER_FILE),
     ]
+
+
+def _get_external_settings_file_path() -> str:
+    env_raw = os.environ.get(SETTINGS_PATH_ENV, "")
+    env_path = _expand_external_settings_path(env_raw)
+    if env_path:
+        cached_env = _SETTINGS_PATH_RESOLUTION_CACHE.get("env_raw")
+        cached_external = _SETTINGS_PATH_RESOLUTION_CACHE.get("external")
+        if cached_env == env_raw and cached_external == env_path:
+            return env_path
+        _SETTINGS_PATH_RESOLUTION_CACHE["env_raw"] = env_raw
+        _SETTINGS_PATH_RESOLUTION_CACHE["pointer_sigs"] = None
+        _SETTINGS_PATH_RESOLUTION_CACHE["external"] = env_path
+        _SETTINGS_PATH_RESOLUTION_CACHE["settings_path"] = env_path
+        return env_path
+
+    local_pointer_candidates = _settings_pointer_candidates()
+    pointer_sigs = tuple(
+        (os.path.abspath(path), _get_file_signature(path))
+        for path in local_pointer_candidates
+    )
+    if (
+        _SETTINGS_PATH_RESOLUTION_CACHE.get("env_raw") == env_raw
+        and _SETTINGS_PATH_RESOLUTION_CACHE.get("pointer_sigs") == pointer_sigs
+    ):
+        return str(_SETTINGS_PATH_RESOLUTION_CACHE.get("external") or "")
+
+    pointer_sig_by_abs = dict(pointer_sigs)
     seen = set()
     for pointer_path in local_pointer_candidates:
         pointer_abs = os.path.abspath(pointer_path)
         if pointer_abs in seen:
             continue
         seen.add(pointer_abs)
+        if pointer_sig_by_abs.get(pointer_abs) is None:
+            continue
         local_pointer = _read_settings_path_pointer(pointer_path)
         if local_pointer:
+            _SETTINGS_PATH_RESOLUTION_CACHE["env_raw"] = env_raw
+            _SETTINGS_PATH_RESOLUTION_CACHE["pointer_sigs"] = pointer_sigs
+            _SETTINGS_PATH_RESOLUTION_CACHE["external"] = local_pointer
+            _SETTINGS_PATH_RESOLUTION_CACHE["settings_path"] = local_pointer
             return local_pointer
 
+    _SETTINGS_PATH_RESOLUTION_CACHE["env_raw"] = env_raw
+    _SETTINGS_PATH_RESOLUTION_CACHE["pointer_sigs"] = pointer_sigs
+    _SETTINGS_PATH_RESOLUTION_CACHE["external"] = ""
+    _SETTINGS_PATH_RESOLUTION_CACHE["settings_path"] = _get_default_settings_file_path()
     return ""
 
 
@@ -238,6 +284,7 @@ def _set_external_settings_file_path(path: str) -> None:
     os.makedirs(_settings_path_config_dir(), exist_ok=True)
     with open(_settings_path_config_file(), "w", encoding="utf-8") as f:
         f.write(resolved)
+    _clear_settings_path_resolution_cache()
 
 
 def _clear_external_settings_file_path() -> None:
@@ -245,6 +292,7 @@ def _clear_external_settings_file_path() -> None:
         os.remove(_settings_path_config_file())
     except FileNotFoundError:
         pass
+    _clear_settings_path_resolution_cache()
 
 
 def _settings_path_mode_label() -> str:
@@ -263,11 +311,26 @@ def _get_settings_file_path() -> str:
     3. 실행 위치의 로컬 포인터(OneNote_Remocon_Setting.path)
     4. 기본값: EXE 위치 또는 프로젝트 루트의 OneNote_Remocon_Setting.json
     """
+    cached_env = _SETTINGS_PATH_RESOLUTION_CACHE.get("env_raw")
+    cached_path = _SETTINGS_PATH_RESOLUTION_CACHE.get("settings_path")
+    env_raw = os.environ.get(SETTINGS_PATH_ENV, "")
+    if cached_env == env_raw and cached_path:
+        if env_raw:
+            return str(cached_path)
+        pointer_sigs = tuple(
+            (os.path.abspath(path), _get_file_signature(path))
+            for path in _settings_pointer_candidates()
+        )
+        if _SETTINGS_PATH_RESOLUTION_CACHE.get("pointer_sigs") == pointer_sigs:
+            return str(cached_path)
+
     external = _get_external_settings_file_path()
     if external:
         return external
 
-    return _get_default_settings_file_path()
+    default_path = _get_default_settings_file_path()
+    _SETTINGS_PATH_RESOLUTION_CACHE["settings_path"] = default_path
+    return default_path
 
 
 def _find_settings_seed_file(primary_path: str) -> Optional[str]:
@@ -375,9 +438,14 @@ def _update_json_text_cache(
     }
 
 
-def _update_settings_object_cache(path: str, data: Dict[str, Any]) -> None:
+def _update_settings_object_cache(
+    path: str,
+    data: Dict[str, Any],
+    *,
+    file_sig: Optional[tuple] = None,
+) -> None:
     _SETTINGS_OBJECT_CACHE[path] = {
-        "sig": _get_file_signature(path),
+        "sig": file_sig if file_sig is not None else _get_file_signature(path),
         "data": copy.deepcopy(data),
     }
 

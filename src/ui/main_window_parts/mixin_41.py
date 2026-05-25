@@ -290,7 +290,10 @@ class MainWindowMixin41:
             unclassified_count = len(categorized[0].get("children") or []) if categorized else 0
             classified_count = len(categorized[1].get("children") or []) if len(categorized) > 1 else 0
             if IS_WINDOWS:
-                counted_nodes = self._collect_notebook_nodes_from_nodes(notebook_nodes)
+                counted_nodes = self._collect_notebook_nodes_from_nodes(
+                    notebook_nodes,
+                    sort_result=False,
+                )
                 total_count = len(counted_nodes)
                 open_checked_count = sum(
                     1

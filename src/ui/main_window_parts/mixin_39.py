@@ -11,12 +11,12 @@ _bind_context(globals())
 class MainWindowMixin39:
 
     def _delete_buffer(self):
-        print("[DBG][BUF][DEL] _delete_buffer: ENTER")
+        self._dbg_hot("[DBG][BUF][DEL] _delete_buffer: ENTER")
         try:
             item = self.buffer_tree.currentItem()
-            print(f"[DBG][BUF][DEL] currentItem={item}")
+            self._dbg_hot(f"[DBG][BUF][DEL] currentItem={item}")
             if not item:
-                print("[DBG][BUF][DEL] no currentItem -> RETURN")
+                self._dbg_hot("[DBG][BUF][DEL] no currentItem -> RETURN")
                 return
 
             node_type = item.data(0, ROLE_TYPE)
@@ -27,15 +27,15 @@ class MainWindowMixin39:
 
             parent = item.parent() or self.buffer_tree.invisibleRootItem()
             idx = parent.indexOfChild(item)
-            print(f"[DBG][BUF][DEL] node_type={node_type} name='{name}' id={deleting_id} locked={locked} parent={parent} idx={idx}")
+            self._dbg_hot(f"[DBG][BUF][DEL] node_type={node_type} name='{name}' id={deleting_id} locked={locked} parent={parent} idx={idx}")
 
             if locked:
-                print("[DBG][BUF][DEL] locked item -> blocked")
+                self._dbg_hot("[DBG][BUF][DEL] locked item -> blocked")
                 QMessageBox.information(self, "삭제 불가", "이 항목은 고정 항목이라 삭제할 수 없습니다.")
                 return
 
             deleting_active = bool(self.active_buffer_id and deleting_id == self.active_buffer_id)
-            print(f"[DBG][BUF][DEL] deleting_active={deleting_active} active_buffer_id={self.active_buffer_id}")
+            self._dbg_hot(f"[DBG][BUF][DEL] deleting_active={deleting_active} active_buffer_id={self.active_buffer_id}")
 
             # ✅ 확인창
             if node_type == "group":
@@ -51,14 +51,14 @@ class MainWindowMixin39:
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
-            print(f"[DBG][BUF][DEL] confirm reply={reply}")
+            self._dbg_hot(f"[DBG][BUF][DEL] confirm reply={reply}")
             if reply != QMessageBox.StandardButton.Yes:
-                print("[DBG][BUF][DEL] user cancelled -> RETURN")
+                self._dbg_hot("[DBG][BUF][DEL] user cancelled -> RETURN")
                 return
 
             # ✅ 활성 버퍼 삭제면 중앙 트리 저장(유실 방지)
             if deleting_active:
-                print("[DBG][BUF][DEL] deleting active buffer -> _save_favorites()")
+                self._dbg_hot("[DBG][BUF][DEL] deleting active buffer -> _save_favorites()")
                 try:
                     self._save_favorites()
                 except Exception:
@@ -67,11 +67,11 @@ class MainWindowMixin39:
 
             # ✅ 실제 트리에서 제거
             taken = parent.takeChild(idx)
-            print(f"[DBG][BUF][DEL] takeChild result={taken}")
+            self._dbg_hot(f"[DBG][BUF][DEL] takeChild result={taken}")
             del taken
 
             # ✅ 구조 저장
-            print("[DBG][BUF][DEL] _save_buffer_structure()")
+            self._dbg_hot("[DBG][BUF][DEL] _save_buffer_structure()")
             try:
                 self._save_buffer_structure()
             except Exception:
@@ -80,7 +80,7 @@ class MainWindowMixin39:
 
             # ✅ 활성 버퍼였다면 다른 버퍼로 자동 전환
             if deleting_active:
-                print("[DBG][BUF][DEL] deleted active -> reset active and auto-select next buffer")
+                self._dbg_hot("[DBG][BUF][DEL] deleted active -> reset active and auto-select next buffer")
                 self.active_buffer_id = None
                 self.active_buffer_item = None
                 self.active_buffer_node = None
@@ -88,12 +88,12 @@ class MainWindowMixin39:
                 self.settings["active_buffer_id"] = None
 
                 found_item = self._first_buffer_item
-                print(f"[DBG][BUF][DEL] next buffer found_item={found_item}")
+                self._dbg_hot(f"[DBG][BUF][DEL] next buffer found_item={found_item}")
                 if found_item:
                     self.buffer_tree.setCurrentItem(found_item)
                     self._on_buffer_tree_item_clicked(found_item, 0)
                 else:
-                    print("[DBG][BUF][DEL] no buffer remains -> clear fav_tree")
+                    self._dbg_hot("[DBG][BUF][DEL] no buffer remains -> clear fav_tree")
                     try:
                         self.fav_tree.clear()
                     except Exception:
@@ -104,7 +104,7 @@ class MainWindowMixin39:
             except Exception:
                 pass
 
-            print("[DBG][BUF][DEL] DONE")
+            self._dbg_hot("[DBG][BUF][DEL] DONE")
         except Exception:
             print("[ERR][BUF][DEL] exception in _delete_buffer")
             traceback.print_exc()
@@ -201,10 +201,20 @@ class MainWindowMixin39:
         #    항목(노트북/섹션) 안에 항목이 들어가 트리가 꼬입니다.
         #    따라서 선택이 notebook/section이면 자동으로 group 레벨로 올려 붙여넣습니다.
         parent = self._normalize_fav_paste_parent(self._current_fav_item())
+        strip_open_notebook_marker = getattr(self, "active_buffer_id", None) != AGG_BUFFER_ID
 
         def _deep_copy_node(node: Dict[str, Any]) -> Dict[str, Any]:
             new_node = node.copy()
             new_node["id"] = str(uuid.uuid4())
+            if strip_open_notebook_marker:
+                new_node.pop("is_open", None)
+                new_node.pop("open", None)
+                target = new_node.get("target")
+                if isinstance(target, dict):
+                    target = dict(target)
+                    target.pop("is_open", None)
+                    target.pop("open", None)
+                    new_node["target"] = target
             # new_node["name"] = f"복사본 - {new_node['name']}" # 이 줄을 제거하거나 주석 처리
             if "children" in new_node:
                 new_node["children"] = [
@@ -348,7 +358,7 @@ class MainWindowMixin39:
         self._fav_undo_batch_depth += 1
         try:
             if reason:
-                print(f"[DBG][FAV][UNDO_GRP] begin depth={self._fav_undo_batch_depth} reason={reason} base_len={len(self._fav_undo_batch_base_snapshot or '')}")
+                self._dbg_hot(f"[DBG][FAV][UNDO_GRP] begin depth={self._fav_undo_batch_depth} reason={reason} base_len={len(self._fav_undo_batch_base_snapshot or '')}")
         except Exception:
             pass
 
